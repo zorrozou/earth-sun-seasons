@@ -30,7 +30,10 @@ const earthVertexShader = `
     varying vec3 vWorldNormal;
     varying vec3 vWorldPos;
     void main() {
-        vUv = uv;
+        // 贴图经度校准 +0.25：three.js 球体 UV 把贴图 0° 经线放在局部 +X，
+        // 而 latLonToVec3 把 0° 经线放在 +Z，相差 90°（0.25 个纹理周长）。
+        // 自定义 ShaderMaterial 不会应用 texture.offset，必须在这里偏移 UV。
+        vUv = vec2(uv.x + 0.25, uv.y);
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
@@ -133,22 +136,18 @@ export function createEarth() {
 
     // ---- 地球网格（白天贴图 + 夜晚城市灯光）----
     const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
-    const dayTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_high.jpg');
+    const dayTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_day_4k.jpg');
     dayTex.colorSpace = THREE.SRGBColorSpace;
-    // 贴图经度校准：three.js 球体 UV 把贴图 0° 经线放在局部 +X，
-    // 而 latLonToVec3 把 0° 经线放在 +Z，两者相差 90°。
-    // offset.x = +0.25（纹理内容绕轴 +90°）使贴图地理位置与城市标记精确对齐。
+    // 经度校准在顶点着色器中完成（vUv.x + 0.25），此处只需开启水平回绕
     dayTex.wrapS = THREE.RepeatWrapping;
-    dayTex.offset.x = 0.25;
 
-    const nightTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_lights.jpg',
+    const nightTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_lights_4k.jpg',
         undefined, undefined, function () {
             // 夜灯贴图加载失败时退回纯色夜面
             STATE.earth.material.uniforms.hasNight.value = 0;
         });
     nightTex.colorSpace = THREE.SRGBColorSpace;
     nightTex.wrapS = THREE.RepeatWrapping;
-    nightTex.offset.x = 0.25;
 
     const earthMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -268,7 +267,7 @@ export function moonOffset(angleRad, radius) {
 
 export function createMoon() {
     const moonGeo = new THREE.SphereGeometry(4, 32, 32);
-    const moonTex = STATE.texLoader.load('/earth-sun-seasons/textures/Moon.jpg');
+    const moonTex = STATE.texLoader.load('/earth-sun-seasons/textures/Moon_2k.jpg');
     moonTex.colorSpace = THREE.SRGBColorSpace;
     const moonMat = new THREE.MeshPhongMaterial({ map: moonTex, shininess: 1 });
     STATE.moon = new THREE.Mesh(moonGeo, moonMat);
