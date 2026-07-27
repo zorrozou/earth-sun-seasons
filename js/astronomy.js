@@ -126,18 +126,32 @@ export function noonSunAltitude(sunLatitudeDeg, latDeg) {
     return 90 - Math.abs(latDeg - sunLatitudeDeg);
 }
 
-// 根据节气黄经反解日期（在 λ(t)=angle 上做二分搜索，精确到分钟级）
+// 根据节气黄经反解日期（精确到分钟级）
 // 约定：节气年度从 3 月春分起算，如立春(315°)落在次年 2 月
+// 注意 diff 在目标黄经的对跖点(±180°)处有间断线，直接全年二分会错误收敛到间断线；
+// 先用均匀模型取初始估计，再在 ±5 天窗口内找"连续过零"点（λ 每天约走 1°，
+// 窗口远离间断线），最后在窗口内二分。
 export function getTermDate(year, angleDeg) {
-    const start = Date.UTC(year, 2, 1);       // 3 月 1 日
-    const end = Date.UTC(year + 1, 3, 1);     // 次年 4 月 1 日
+    const guess = Date.UTC(year, 2, 20) + (angleDeg / 360) * 365.25 * 86400000;
     const diff = (t) => ((solarLongitudeDeg(t) - angleDeg + 540) % 360) - 180;
-    let lo = start, hi = end;
-    for (let i = 0; i < 48; i++) {
-        const mid = (lo + hi) / 2;
-        if (diff(lo) * diff(mid) <= 0) hi = mid; else lo = mid;
+
+    let prev = guess - 5 * 86400000;
+    let prevD = diff(prev);
+    const step = 6 * 3600000; // 6 小时步长
+    for (let t = prev + step; t <= guess + 5 * 86400000; t += step) {
+        const d = diff(t);
+        // 连续过零特征：两侧函数值都很小（|λ−angle|<10°）；间断线处 |diff|≈180°
+        if (prevD * d <= 0 && Math.abs(prevD) < 10 && Math.abs(d) < 10) {
+            let lo = prev, hi = t;
+            for (let i = 0; i < 40; i++) {
+                const mid = (lo + hi) / 2;
+                if (diff(lo) * diff(mid) <= 0) hi = mid; else lo = mid;
+            }
+            return new Date((lo + hi) / 2);
+        }
+        prev = t; prevD = d;
     }
-    return new Date((lo + hi) / 2);
+    return new Date(guess); // 兜底（理论到不了这里）
 }
 
 // 月相名称（按 ±1/16 周期居中划分，使"新月/满月"名称正对朔望时刻）

@@ -69,10 +69,20 @@ export function applyUrlParams() {
 function takeScreenshot() {
     STATE.renderer.render(STATE.scene, STATE.camera); // 同步重渲一帧再取图
     const f = formatBeijing(STATE.simTime);
-    const a = document.createElement('a');
-    a.href = STATE.renderer.domElement.toDataURL('image/png');
-    a.download = '四季演示-' + f.date + '-' + f.time.replace(/:/g, '') + '.png';
-    a.click();
+    const name = '四季演示-' + f.date + '-' + f.time.replace(/:/g, '') + '.png';
+    STATE.renderer.domElement.toBlob(function (blob) {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        document.body.appendChild(a);
+        a.href = url;
+        a.download = name;
+        a.click();
+        setTimeout(function () {
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }, 2000);
+    }, 'image/png');
 }
 
 // ======== 节气详情卡片 ========
