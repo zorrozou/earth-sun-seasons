@@ -354,10 +354,23 @@ export function initUI() {
     });
 
     // ---- 点击检测（天体 + 城市标记 + 节气标签）----
+    // 区分点击与拖拽：浏览器在拖拽松手后也会派发 click，
+    // 导致拖动视角时误触视角切换/节气跳转（视角"跳回初始位置"、时间"错乱"）。
+    // 按下与抬起位移超过 7px 判定为拖拽，不触发拾取。
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
+    let pickDownX = 0, pickDownY = 0;
 
-    STATE.renderer.domElement.addEventListener('click', function (event) {
+    STATE.renderer.domElement.addEventListener('pointerdown', function (event) {
+        pickDownX = event.clientX;
+        pickDownY = event.clientY;
+    });
+
+    STATE.renderer.domElement.addEventListener('pointerup', function (event) {
+        const pdx = event.clientX - pickDownX;
+        const pdy = event.clientY - pickDownY;
+        if (pdx * pdx + pdy * pdy > 49) return; // 拖拽旋转，忽略
+
         mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
         mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
         raycaster.setFromCamera(mouse, STATE.camera);

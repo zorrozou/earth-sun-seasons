@@ -136,18 +136,27 @@ export function createEarth() {
 
     // ---- 地球网格（白天贴图 + 夜晚城市灯光）----
     const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
-    const dayTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_day_4k.jpg');
+    // 纹理分辨率按设备能力选择：支持 8192 的设备用 8K 原图，
+    // 部分老旧移动设备 maxTextureSize 只有 4096，自动退回 4K 避免黑地球
+    const maxTexSize = STATE.renderer.capabilities.maxTextureSize;
+    const earthRes = maxTexSize >= 8192 ? '8k' : '4k';
+    // 各向异性过滤：斜视地表时显著更清晰
+    const aniso = Math.min(8, STATE.renderer.capabilities.getMaxAnisotropy());
+
+    const dayTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_day_' + earthRes + '.jpg');
     dayTex.colorSpace = THREE.SRGBColorSpace;
     // 经度校准在顶点着色器中完成（vUv.x + 0.25），此处只需开启水平回绕
     dayTex.wrapS = THREE.RepeatWrapping;
+    dayTex.anisotropy = aniso;
 
-    const nightTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_lights_4k.jpg',
+    const nightTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_lights_' + earthRes + '.jpg',
         undefined, undefined, function () {
             // 夜灯贴图加载失败时退回纯色夜面
             STATE.earth.material.uniforms.hasNight.value = 0;
         });
     nightTex.colorSpace = THREE.SRGBColorSpace;
     nightTex.wrapS = THREE.RepeatWrapping;
+    nightTex.anisotropy = aniso;
 
     const earthMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -269,6 +278,7 @@ export function createMoon() {
     const moonGeo = new THREE.SphereGeometry(4, 32, 32);
     const moonTex = STATE.texLoader.load('/earth-sun-seasons/textures/Moon_2k.jpg');
     moonTex.colorSpace = THREE.SRGBColorSpace;
+    moonTex.anisotropy = Math.min(8, STATE.renderer.capabilities.getMaxAnisotropy());
     const moonMat = new THREE.MeshPhongMaterial({ map: moonTex, shininess: 1 });
     STATE.moon = new THREE.Mesh(moonGeo, moonMat);
     STATE.scene.add(STATE.moon);
