@@ -28,10 +28,13 @@ export { latLonToVec3 };
 const earthVertexShader = `
     varying vec2 vUv;
     varying vec3 vWorldNormal;
+    varying vec3 vWorldPos;
     void main() {
         vUv = uv;
         vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
     }
 `;
 
@@ -42,14 +45,37 @@ const earthFragmentShader = `
     uniform vec3 sunDirection;
     varying vec2 vUv;
     varying vec3 vWorldNormal;
+    varying vec3 vWorldPos;
     void main() {
-        vec4 dayColor = texture2D(dayTexture, vUv);
-        float ndotl = dot(normalize(vWorldNormal), normalize(sunDirection));
-        float light = smoothstep(-0.15, 0.2, ndotl);
+        vec3 dayColor = texture2D(dayTexture, vUv).rgb;
+        vec3 normal = normalize(vWorldNormal);
+        vec3 sunDir = normalize(sunDirection);
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndotl = dot(normal, sunDir);
+
+        // 昼夜过渡带
+        float dayMix = smoothstep(-0.12, 0.25, ndotl);
+
+        // ---- 白天侧：伽马提亮 + 朗伯漫反射（向阳面更亮，有球体立体感）----
+        float diffuse = clamp(ndotl, 0.0, 1.0);
+        vec3 dayLit = pow(dayColor, vec3(0.8)) * (0.75 + 0.6 * diffuse) * 1.22;
+
+        // ---- 海洋太阳耀斑：用蓝色占比近似海洋掩码 ----
+        float oceanMask = smoothstep(0.02, 0.08, dayColor.b * 1.3 - max(dayColor.r, dayColor.g));
+        vec3 halfVec = normalize(sunDir + viewDir);
+        float spec = pow(clamp(dot(normal, halfVec), 0.0, 1.0), 60.0);
+        dayLit += vec3(1.0, 0.98, 0.9) * spec * oceanMask * 0.45 * dayMix;
+
+        // ---- 大气边缘光（菲涅尔）：昼侧一圈蓝色光晕 ----
+        float fresnel = pow(1.0 - abs(dot(viewDir, normal)), 2.5);
+        dayLit += vec3(0.3, 0.55, 1.0) * fresnel * 0.42 * dayMix;
+
+        // ---- 夜晚侧：城市灯光 ----
         vec3 nightColor = hasNight > 0.5
             ? texture2D(nightTexture, vUv).rgb * vec3(1.15, 1.1, 0.9) * 1.35
             : vec3(0.015, 0.02, 0.05);
-        gl_FragColor = vec4(mix(nightColor, dayColor.rgb, light), 1.0);
+
+        gl_FragColor = vec4(mix(nightColor, dayLit, dayMix), 1.0);
     }
 `;
 
