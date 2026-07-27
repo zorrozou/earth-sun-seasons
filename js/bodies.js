@@ -1,4 +1,4 @@
-// 创建天体：太阳、地球（含晨昏线 shader）、月球、轨道、节气标签、城市标记
+// 创建天体：太阳、地球（晨昏 shader + 夜灯）、月球（5°白道）、轨道、晨昏线、节气标签、城市标记、地面视角
 
 import * as THREE from 'three';
 import {
@@ -7,12 +7,12 @@ import {
     MOON_ORBIT_RADIUS,
     EARTH_RADIUS,
     AXIAL_TILT_RAD,
-    BEIJING_LON_RAD,
+    MOON_ORBIT_INCL_RAD,
     SOLAR_TERMS,
     CITIES,
 } from './state.js';
 
-// ---- 经纬度 → 地球局部 3D 坐标 ----
+// ---- 经纬度 → 地球局部 3D 坐标（经度 0 朝 +Z，东经偏 +X）----
 function latLonToVec3(latDeg, lonDeg, r) {
     const lat = latDeg * Math.PI / 180;
     const lon = lonDeg * Math.PI / 180;
@@ -22,8 +22,9 @@ function latLonToVec3(latDeg, lonDeg, r) {
         r * Math.cos(lat) * Math.cos(lon)
     );
 }
+export { latLonToVec3 };
 
-// ---- 晨昏线 Shader ----
+// ---- 晨昏 + 夜灯 Shader ----
 const earthVertexShader = `
     varying vec2 vUv;
     varying vec3 vWorldNormal;
@@ -36,6 +37,8 @@ const earthVertexShader = `
 
 const earthFragmentShader = `
     uniform sampler2D dayTexture;
+    uniform sampler2D nightTexture;
+    uniform float hasNight;
     uniform vec3 sunDirection;
     varying vec2 vUv;
     varying vec3 vWorldNormal;
@@ -43,7 +46,9 @@ const earthFragmentShader = `
         vec4 dayColor = texture2D(dayTexture, vUv);
         float ndotl = dot(normalize(vWorldNormal), normalize(sunDirection));
         float light = smoothstep(-0.15, 0.2, ndotl);
-        vec3 nightColor = vec3(0.015, 0.02, 0.05);
+        vec3 nightColor = hasNight > 0.5
+            ? texture2D(nightTexture, vUv).rgb * vec3(1.15, 1.1, 0.9) * 1.35
+            : vec3(0.015, 0.02, 0.05);
         gl_FragColor = vec4(mix(nightColor, dayColor.rgb, light), 1.0);
     }
 `;
@@ -100,15 +105,30 @@ export function createOrbit() {
 export function createEarth() {
     STATE.earthGroup = new THREE.Group();
 
-    // ---- 地球网格（晨昏线 shader）----
+    // ---- 地球网格（白天贴图 + 夜晚城市灯光）----
     const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 64, 64);
-    const texLoader = new THREE.TextureLoader();
-    const dayTex = texLoader.load('/earth-sun-seasons/textures/Earth_high.jpg');
+    const dayTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_high.jpg');
     dayTex.colorSpace = THREE.SRGBColorSpace;
+    // 贴图经度校准：three.js 球体 UV 把贴图 0° 经线放在局部 +X，
+    // 而 latLonToVec3 把 0° 经线放在 +Z，两者相差 90°。
+    // offset.x = +0.25（纹理内容绕轴 +90°）使贴图地理位置与城市标记精确对齐。
+    dayTex.wrapS = THREE.RepeatWrapping;
+    dayTex.offset.x = 0.25;
+
+    const nightTex = STATE.texLoader.load('/earth-sun-seasons/textures/Earth_lights.jpg',
+        undefined, undefined, function () {
+            // 夜灯贴图加载失败时退回纯色夜面
+            STATE.earth.material.uniforms.hasNight.value = 0;
+        });
+    nightTex.colorSpace = THREE.SRGBColorSpace;
+    nightTex.wrapS = THREE.RepeatWrapping;
+    nightTex.offset.x = 0.25;
 
     const earthMat = new THREE.ShaderMaterial({
         uniforms: {
             dayTexture: { value: dayTex },
+            nightTexture: { value: nightTex },
+            hasNight: { value: 1 },
             sunDirection: { value: new THREE.Vector3(-1, 0, 0) },
         },
         vertexShader: earthVertexShader,
@@ -142,81 +162,96 @@ export function createEarth() {
     axisMesh.add(sp);
 
     // ---- 城市标记 + 标签 ----
-    const container = document.getElementById('canvas-container');
-    CITIES.forEach(function (city) {
-        const pos = latLonToVec3(city.lat, city.lon, EARTH_RADIUS + 0.1);
-        const marker = new THREE.Mesh(
-            new THREE.SphereGeometry(0.08, 8, 8),
-            new THREE.MeshBasicMaterial({ color: city.color })
-        );
-        marker.position.copy(pos);
-        STATE.earth.add(marker);
+    CITIES.forEach(addCityMarker);
 
-        // HTML 标签
-        const label = document.createElement('div');
-        label.textContent = city.name;
-        label.style.cssText = 'position:absolute;color:rgba(255,255,255,0.8);font-size:11px;pointer-events:none;white-space:nowrap;transform:translate(-50%,-100%);text-shadow:0 0 4px rgba(0,0,0,0.8);';
-        container.appendChild(label);
-
-        STATE.cityElements.push({ marker: marker, label: label, localPos: pos });
-    });
+    // ---- 晨昏线（大圆，顶点在 animate 中按太阳方向每帧更新）----
+    const termGeo = new THREE.BufferGeometry();
+    const termPositions = new Float32Array(129 * 3);
+    termGeo.setAttribute('position', new THREE.BufferAttribute(termPositions, 3));
+    STATE.terminatorLine = new THREE.Line(termGeo,
+        new THREE.LineBasicMaterial({ color: 0xFFDD55, transparent: true, opacity: 0.85 }));
+    STATE.earth.add(STATE.terminatorLine);
 
     // ---- 赤道线 ----
-    const eqPts = [];
-    for (let i = 0; i <= 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        eqPts.push(new THREE.Vector3(Math.cos(a) * 15.1, 0, Math.sin(a) * 15.1));
-    }
-    STATE.earth.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(eqPts),
-        new THREE.LineBasicMaterial({ color: 0xFF0000, transparent: true, opacity: 0.5 })
-    ));
-
+    STATE.earth.add(makeCircleLine(15.1, 0, 0xFF0000, 0.5));
     // ---- 北回归线 ----
     const tLat = 23.5 * Math.PI / 180;
     const tR = 15.1 * Math.cos(tLat);
     const tY = 15.1 * Math.sin(tLat);
-    const tnPts = [];
-    for (let i = 0; i <= 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        tnPts.push(new THREE.Vector3(Math.cos(a) * tR, tY, Math.sin(a) * tR));
-    }
-    STATE.earth.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(tnPts),
-        new THREE.LineBasicMaterial({ color: 0xFFA500, transparent: true, opacity: 0.4 })
-    ));
-
+    STATE.earth.add(makeCircleLine(tR, tY, 0xFFA500, 0.4));
     // ---- 南回归线 ----
-    const tsPts = [];
-    for (let i = 0; i <= 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        tsPts.push(new THREE.Vector3(Math.cos(a) * tR, -tY, Math.sin(a) * tR));
-    }
-    STATE.earth.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(tsPts),
-        new THREE.LineBasicMaterial({ color: 0x00BFFF, transparent: true, opacity: 0.4 })
-    ));
+    STATE.earth.add(makeCircleLine(tR, -tY, 0x00BFFF, 0.4));
 
     // 地轴倾斜
     STATE.earthGroup.rotation.x = AXIAL_TILT_RAD;
     STATE.scene.add(STATE.earthGroup);
 }
 
-// ======== 月球 ========
+function makeCircleLine(radius, y, color, opacity) {
+    const pts = [];
+    for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * radius, y, Math.sin(a) * radius));
+    }
+    return new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: opacity })
+    );
+}
+
+// ======== 城市标记（含自定义城市）========
+export function addCityMarker(city) {
+    const pos = latLonToVec3(city.lat, city.lon, EARTH_RADIUS + 0.1);
+    const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.08, 8, 8),
+        new THREE.MeshBasicMaterial({ color: city.color })
+    );
+    marker.position.copy(pos);
+    marker.userData.city = city;
+    STATE.earth.add(marker);
+
+    const container = document.getElementById('canvas-container');
+    const label = document.createElement('div');
+    label.textContent = city.name;
+    label.style.cssText = 'position:absolute;color:rgba(255,255,255,0.8);font-size:11px;pointer-events:none;white-space:nowrap;transform:translate(-50%,-100%);text-shadow:0 0 4px rgba(0,0,0,0.8);';
+    container.appendChild(label);
+
+    STATE.cityElements.push({ marker: marker, label: label, localPos: pos, city: city });
+}
+
+// 移除自定义城市标记
+export function removeCityMarker(entry) {
+    STATE.earth.remove(entry.marker);
+    entry.marker.geometry.dispose();
+    entry.marker.material.dispose();
+    if (entry.label.parentNode) entry.label.parentNode.removeChild(entry.label);
+}
+
+// ======== 月球（白道相对黄道面倾角 5°）========
+// 白道面内角度 → 世界坐标偏移（绕升交点轴倾斜 MOON_ORBIT_INCL_RAD）
+export function moonOffset(angleRad, radius) {
+    const x = Math.cos(angleRad) * radius;
+    const zFlat = -Math.sin(angleRad) * radius;
+    // 绕 +X 轴（升交点方向）倾斜：y' = -z·sin(i)，z' = z·cos(i)
+    return new THREE.Vector3(
+        x,
+        -zFlat * Math.sin(MOON_ORBIT_INCL_RAD),
+        zFlat * Math.cos(MOON_ORBIT_INCL_RAD)
+    );
+}
+
 export function createMoon() {
     const moonGeo = new THREE.SphereGeometry(4, 32, 32);
-    const texLoader = new THREE.TextureLoader();
-    const moonTex = texLoader.load('/earth-sun-seasons/textures/Moon.jpg');
+    const moonTex = STATE.texLoader.load('/earth-sun-seasons/textures/Moon.jpg');
     moonTex.colorSpace = THREE.SRGBColorSpace;
     const moonMat = new THREE.MeshPhongMaterial({ map: moonTex, shininess: 1 });
     STATE.moon = new THREE.Mesh(moonGeo, moonMat);
     STATE.scene.add(STATE.moon);
 
-    // 月球轨道线（在世界坐标，不受地轴倾斜影响）
+    // 月球轨道线：与月球实际运行面一致（同一白道面，修复"脱轨"）
     const moPts = [];
     for (let i = 0; i <= 64; i++) {
-        const a = (i / 64) * Math.PI * 2;
-        moPts.push(new THREE.Vector3(Math.cos(a) * MOON_ORBIT_RADIUS, 0, -Math.sin(a) * MOON_ORBIT_RADIUS));
+        moPts.push(moonOffset((i / 64) * Math.PI * 2, MOON_ORBIT_RADIUS));
     }
     STATE.moonOrbitLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(moPts),
@@ -256,4 +291,74 @@ export function createSolarTermLabels() {
         STATE.scene.add(sprite);
         STATE.solarTermSprites.push(sprite);
     });
+}
+
+// ======== 地面视角（太阳周日视运动，站在城市看天空）========
+// local ENU 坐标系：+X 东、+Y 天顶、+Z 北
+export function createGroundView() {
+    const group = new THREE.Group();
+
+    // 地平线圆
+    const horizon = makeCircleLine(50, 0, 0x88CCFF, 0.5);
+    group.add(horizon);
+
+    // 方位标记（东南西北）
+    const dirs = [
+        { t: '北', x: 0, z: 54 }, { t: '南', x: 0, z: -54 },
+        { t: '东', x: 54, z: 0 }, { t: '西', x: -54, z: 0 },
+    ];
+    dirs.forEach(function (d) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#88CCFF';
+        ctx.font = 'Bold 40px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d.t, 32, 32);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.9 }));
+        sp.position.set(d.x, 4, d.z);
+        sp.scale.set(7, 7, 1);
+        group.add(sp);
+    });
+
+    // 太阳周日视运动弧线（昼弧金色 / 夜弧暗灰，顶点每帧更新）
+    const ARC_POINTS = 97;
+    const arcDayGeo = new THREE.BufferGeometry();
+    arcDayGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
+    const arcDay = new THREE.Line(arcDayGeo,
+        new THREE.LineBasicMaterial({ color: 0xFFD700, transparent: true, opacity: 0.95 }));
+    group.add(arcDay);
+
+    const arcNightGeo = new THREE.BufferGeometry();
+    arcNightGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
+    const arcNight = new THREE.Line(arcNightGeo,
+        new THREE.LineBasicMaterial({ color: 0x555566, transparent: true, opacity: 0.5 }));
+    group.add(arcNight);
+
+    // 当前太阳位置标记
+    const sunMarker = new THREE.Mesh(
+        new THREE.SphereGeometry(1.4, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xFFDD33 })
+    );
+    group.add(sunMarker);
+
+    group.visible = false;
+    STATE.earth.add(group);
+
+    STATE.ground = { group: group, arcDay: arcDay, arcNight: arcNight, sunMarker: sunMarker, arcPoints: ARC_POINTS };
+}
+
+// 把地面视角组定位/定向到指定城市（ENU 基向量：东/天顶/北）
+export function orientGroundView(city) {
+    if (!STATE.ground) return;
+    const up = latLonToVec3(city.lat, city.lon, 1).normalize();
+    const axis = new THREE.Vector3(0, 1, 0); // 地球局部坐标中的自转轴
+    const north = axis.clone().sub(up.clone().multiplyScalar(axis.dot(up))).normalize();
+    const east = new THREE.Vector3().crossVectors(north, up).normalize();
+    const m = new THREE.Matrix4().makeBasis(east, up, north);
+    STATE.ground.group.quaternion.setFromRotationMatrix(m);
+    STATE.ground.group.position.copy(latLonToVec3(city.lat, city.lon, EARTH_RADIUS + 0.05));
 }

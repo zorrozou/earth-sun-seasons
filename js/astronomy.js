@@ -1,29 +1,35 @@
-// 天文计算：轨道角度、太阳直射纬度、月相、节气、昼长
+// 天文计算：太阳黄经/赤纬（Meeus 低精度算法）、月相、节气、昼长、日月食窗口
 
-import { STATE, SOLAR_TERMS, MOON_PHASE_NAMES, AXIAL_TILT_DEG } from './state.js';
+import { STATE, SOLAR_TERMS, MOON_PHASE_NAMES, MOON_ORBIT_INCL_RAD, MOON_NODE_DEG } from './state.js';
 
-// 春分参考点（约 3 月 20 日）
-function getSpringEquinox(year) {
-    return new Date(year, 2, 20, 0, 0, 0);
+// ======== 太阳视黄经（Meeus《Astronomical Algorithms》低精度公式，误差 < 0.01°）========
+// 返回太阳视黄经 λ（度），春分 = 0°
+export function solarLongitudeDeg(timestamp) {
+    const jd = timestamp / 86400000 + 2440587.5; // Unix 时间戳 → 儒略日
+    const n = jd - 2451545.0;
+    const L = 280.460 + 0.9856474 * n;           // 平黄经
+    const g = (357.528 + 0.9856003 * n) * Math.PI / 180; // 平近点角
+    const lambda = L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g);
+    return ((lambda % 360) + 360) % 360;
 }
 
-// 计算地球轨道角度（从春分点开始，弧度）
+// 黄赤交角（度），长期变化对演示可忽略年变差
+export function obliquityDeg(timestamp) {
+    const jd = timestamp / 86400000 + 2440587.5;
+    const n = jd - 2451545.0;
+    return 23.439 - 0.0000004 * n;
+}
+
+// 计算地球轨道角度（弧度）= 太阳视黄经 λ，驱动 3D 场景中公转位置
 export function calculateOrbitAngle(timestamp) {
-    const d = new Date(timestamp);
-    let year = d.getFullYear();
-    let spring = getSpringEquinox(year);
-    if (d < spring) {
-        year--;
-        spring = getSpringEquinox(year);
-    }
-    const daysSinceEquinox = (d - spring) / 86400000;
-    const angleDeg = (daysSinceEquinox / 365.25) * 360;
-    return angleDeg * Math.PI / 180;
+    return solarLongitudeDeg(timestamp) * Math.PI / 180;
 }
 
-// 太阳直射纬度（度）
-export function calculateSunLatitude(orbitAngleRad) {
-    return AXIAL_TILT_DEG * Math.sin(orbitAngleRad);
+// 太阳直射纬度（赤纬 δ，度）。地轴对照实验中倾角关闭时直射点固定赤道。
+export function calculateSunLatitude(orbitAngleRad, timestamp) {
+    if (!STATE.axialTiltOn) return 0;
+    const obl = obliquityDeg(timestamp || STATE.simTime) * Math.PI / 180;
+    return Math.asin(Math.sin(obl) * Math.sin(orbitAngleRad)) * 180 / Math.PI;
 }
 
 // 月相（0 = 新月，0.5 = 满月）
@@ -32,6 +38,28 @@ export function calculateMoonPhase(timestamp) {
     const daysSinceNew = (timestamp - newMoonRef) / 86400000;
     const synodicMonth = 29.530588;
     return (((daysSinceNew % synodicMonth) + synodicMonth) % synodicMonth) / synodicMonth;
+}
+
+// 月亮在轨道面内的角度（度，从升交点起算，与世界坐标 +X 轴同向）
+export function moonOrbitAngleDeg(timestamp) {
+    const sunLon = solarLongitudeDeg(timestamp) + 180; // 地心看太阳方向
+    return sunLon + calculateMoonPhase(timestamp) * 360;
+}
+
+// 月亮相对黄道面的纬度（度）
+export function moonEclipticLatDeg(timestamp) {
+    const a = (moonOrbitAngleDeg(timestamp) - MOON_NODE_DEG) * Math.PI / 180;
+    return Math.asin(Math.sin(MOON_ORBIT_INCL_RAD) * Math.sin(a)) * 180 / Math.PI;
+}
+
+// 日月食窗口提示：朔/望且月亮靠近黄白交点时可能发生
+export function eclipseHint(timestamp) {
+    const phase = calculateMoonPhase(timestamp);
+    const lat = Math.abs(moonEclipticLatDeg(timestamp));
+    if (lat > 1.5) return '—';
+    if (phase < 0.03 || phase > 0.97) return '🌑 日食窗口（朔近交点）';
+    if (Math.abs(phase - 0.5) < 0.03) return '🌕 月食窗口（望近交点）';
+    return '—';
 }
 
 // 当前节气名称
@@ -52,9 +80,18 @@ export function getSeasonName(orbitAngleDeg) {
     return '冬季';
 }
 
-// 昼长计算（含大气折射 + 太阳视半径修正）
-// 返回 { dayHours, sunrise, sunset } 或 null（极昼/极夜）
-export function calculateDayLength(sunLatitudeDeg, latDeg) {
+// 均时差（分钟，简化公式，精度约 1 分钟）
+export function equationOfTime(timestamp) {
+    const d = new Date(timestamp);
+    const dayOfYear = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+        - Date.UTC(d.getUTCFullYear(), 0, 0)) / 86400000);
+    const B = 2 * Math.PI * (dayOfYear - 81) / 365;
+    return 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+}
+
+// 昼长/日出日落（当地时间 = UTC+8 北京时间）
+// 返回 { dayHours, sunrise, sunset }；极昼/极夜返回 { polar: 'day' | 'night' }
+export function calculateDayLength(sunLatitudeDeg, latDeg, lonDeg) {
     const lat = latDeg * Math.PI / 180;
     const decl = sunLatitudeDeg * Math.PI / 180;
 
@@ -62,92 +99,126 @@ export function calculateDayLength(sunLatitudeDeg, latDeg) {
     const cosHA = (Math.sin(-0.833 * Math.PI / 180) - Math.sin(lat) * Math.sin(decl))
                 / (Math.cos(lat) * Math.cos(decl));
 
-    if (cosHA < -1) return null; // 极昼
-    if (cosHA > 1) return null;  // 极夜
+    if (cosHA < -1) return { polar: 'day' };   // 极昼
+    if (cosHA > 1) return { polar: 'night' };  // 极夜
 
     const ha = Math.acos(cosHA) * 180 / Math.PI;
     const dayHours = ha * 2 / 15;
 
-    // 均时差修正（简化公式，精度约 1 分钟）
-    const d = new Date(STATE.simTime);
-    const dayOfYear = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
-    const B = 2 * Math.PI * (dayOfYear - 81) / 365;
-    const eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B); // 分钟
-
-    // 经度修正：北京(116.4°E) 与北京时间标准经度(120°E) 的差
-    const lonCorrection = (116.4 - 120) * 4; // -14.4 分钟
+    const eot = equationOfTime(STATE.simTime);
+    const lon = (lonDeg === undefined ? 116.4 : lonDeg);
+    const lonCorrection = (lon - 120) * 4; // 与东八区标准经线 120°E 的差（分钟）
 
     const noonMin = 12 * 60 - eot - lonCorrection;
     const halfDay = dayHours / 2 * 60;
-    const sr = noonMin - halfDay;
-    const ss = noonMin + halfDay;
-
-    const sunrise = String(Math.floor(sr / 60)).padStart(2, '0') + ':'
-                  + String(Math.round(sr % 60)).padStart(2, '0');
-    const sunset = String(Math.floor(ss / 60)).padStart(2, '0') + ':'
-                 + String(Math.round(ss % 60)).padStart(2, '0');
-
-    return { dayHours, sunrise, sunset };
+    return { dayHours, sunrise: fmtClock(noonMin - halfDay), sunset: fmtClock(noonMin + halfDay) };
 }
 
-// 根据节气角度计算对应日期
+// 分钟数 → "HH:MM"（正确处理跨日与四舍五入进位，杜绝 "05:60"）
+function fmtClock(minutesFloat) {
+    const total = ((Math.round(minutesFloat) % 1440) + 1440) % 1440;
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':'
+         + String(total % 60).padStart(2, '0');
+}
+
+// 正午太阳高度角 H = 90° − |φ − δ|
+export function noonSunAltitude(sunLatitudeDeg, latDeg) {
+    return 90 - Math.abs(latDeg - sunLatitudeDeg);
+}
+
+// 根据节气黄经反解日期（在 λ(t)=angle 上做二分搜索，精确到分钟级）
+// 约定：节气年度从 3 月春分起算，如立春(315°)落在次年 2 月
 export function getTermDate(year, angleDeg) {
-    const spring = new Date(year, 2, 20);
-    const dayOffset = (angleDeg / 360) * 365.25;
-    return new Date(spring.getTime() + dayOffset * 86400000);
+    const start = Date.UTC(year, 2, 1);       // 3 月 1 日
+    const end = Date.UTC(year + 1, 3, 1);     // 次年 4 月 1 日
+    const diff = (t) => ((solarLongitudeDeg(t) - angleDeg + 540) % 360) - 180;
+    let lo = start, hi = end;
+    for (let i = 0; i < 48; i++) {
+        const mid = (lo + hi) / 2;
+        if (diff(lo) * diff(mid) <= 0) hi = mid; else lo = mid;
+    }
+    return new Date((lo + hi) / 2);
 }
 
-// 月相名称
+// 月相名称（按 ±1/16 周期居中划分，使"新月/满月"名称正对朔望时刻）
 export function getMoonPhaseName(phase) {
-    return MOON_PHASE_NAMES[Math.floor(phase * 8) % 8];
+    return MOON_PHASE_NAMES[Math.floor(((phase + 1 / 16) % 1) * 8)];
 }
 
-// ======== DOM 显示更新 ========
+// ======== 北京时间显示（统一 UTC+8，与浏览器本地时区无关）========
 
-// 格式化时间
-function formatDateTime(timestamp) {
-    const d = new Date(timestamp);
+function beijingParts(timestamp) {
+    const d = new Date(timestamp + 8 * 3600000); // 移到东八区后读 UTC 字段
     return {
-        date: d.getFullYear() + '-'
-            + String(d.getMonth() + 1).padStart(2, '0') + '-'
-            + String(d.getDate()).padStart(2, '0'),
-        time: String(d.getHours()).padStart(2, '0') + ':'
-            + String(d.getMinutes()).padStart(2, '0') + ':'
-            + String(d.getSeconds()).padStart(2, '0'),
+        y: d.getUTCFullYear(),
+        mo: d.getUTCMonth() + 1,
+        da: d.getUTCDate(),
+        h: d.getUTCHours(),
+        mi: d.getUTCMinutes(),
+        s: d.getUTCSeconds(),
+    };
+}
+
+export function formatBeijing(timestamp) {
+    const p = beijingParts(timestamp);
+    const pad = (n) => String(n).padStart(2, '0');
+    return {
+        date: p.y + '-' + pad(p.mo) + '-' + pad(p.da),
+        time: pad(p.h) + ':' + pad(p.mi) + ':' + pad(p.s),
     };
 }
 
 // 更新时间显示
 export function updateTimeDisplay() {
-    const f = formatDateTime(STATE.simTime);
+    const f = formatBeijing(STATE.simTime);
     const timeEl = document.getElementById('sim-time');
     const dateEl = document.getElementById('sim-date');
     if (timeEl) timeEl.textContent = f.time;
-    if (dateEl) dateEl.textContent = f.date;
+    if (dateEl) dateEl.textContent = f.date + ' (北京时间)';
 }
 
-// 更新信息面板
+// 更新信息面板（数据针对 STATE.infoCity，默认北京；点击城市标记可切换）
 export function updateInfoPanel() {
     const orbitAngleRad = calculateOrbitAngle(STATE.simTime);
     const orbitAngleDeg = orbitAngleRad * 180 / Math.PI;
-    const sunLat = calculateSunLatitude(orbitAngleRad);
+    const sunLat = calculateSunLatitude(orbitAngleRad, STATE.simTime);
     const moonPhase = calculateMoonPhase(STATE.simTime);
+    const city = STATE.infoCity;
 
     const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    const setLabel = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
     set('orbit-angle', orbitAngleDeg.toFixed(1) + '°');
     set('sun-latitude', sunLat.toFixed(2) + '°');
-    set('solar-term', getCurrentSolarTerm(orbitAngleDeg));
-    set('moon-phase', getMoonPhaseName(moonPhase));
-    set('season-name', getSeasonName(orbitAngleDeg));
 
-    const dl = calculateDayLength(sunLat, 39.9);
-    if (dl) {
+    if (STATE.axialTiltOn) {
+        set('solar-term', getCurrentSolarTerm(orbitAngleDeg));
+        set('season-name', getSeasonName(orbitAngleDeg));
+    } else {
+        set('solar-term', '—');
+        set('season-name', '四季消失（地轴未倾斜）');
+    }
+
+    set('moon-phase', getMoonPhaseName(moonPhase));
+    set('eclipse-hint', eclipseHint(STATE.simTime));
+
+    // 城市相关数据
+    setLabel('city-name-label', city.name);
+    setLabel('day-length-label', '昼长(' + city.name + ')');
+    setLabel('sunrise-label', '日出(' + city.name + ')');
+    setLabel('sunset-label', '日落(' + city.name + ')');
+    setLabel('noon-alt-label', '正午高度(' + city.name + ')');
+
+    set('noon-alt', noonSunAltitude(sunLat, city.lat).toFixed(1) + '°');
+
+    const dl = calculateDayLength(sunLat, city.lat, city.lon);
+    if (dl.polar) {
+        set('day-length', dl.polar === 'day' ? '极昼' : '极夜');
+        set('sunrise', '--');
+        set('sunset', '--');
+    } else {
         set('day-length', dl.dayHours.toFixed(1) + '小时');
         set('sunrise', dl.sunrise);
         set('sunset', dl.sunset);
-    } else {
-        set('day-length', '极昼/极夜');
-        set('sunrise', '--');
-        set('sunset', '--');
     }
 }

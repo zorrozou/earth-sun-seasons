@@ -6,10 +6,18 @@ export const EARTH_RADIUS = 15;
 export const AXIAL_TILT_DEG = 23.5;
 export const AXIAL_TILT_RAD = 23.5 * Math.PI / 180;
 
+// 月球轨道（白道）相对黄道面的倾角，以及升交点方向（演示用固定值）
+export const MOON_ORBIT_INCL_RAD = 5.0 * Math.PI / 180;
+export const MOON_NODE_DEG = 0;
+
 // 北京地理坐标
 export const BEIJING_LAT = 39.9042;
 export const BEIJING_LON = 116.397;
-export const BEIJING_LON_RAD = 206.397 * Math.PI / 180;
+// 地球自转校准角 = 北京经度（弧度）。
+// 用于自转对齐：北京时间正午时北京所在经线正对太阳。
+// 注意：贴图与局部坐标系的 90° 经度偏移不在这里补偿，
+// 而是在 bodies.js 中通过纹理 offset.x 单独校准（两者混在一起曾是历史 bug）。
+export const BEIJING_LON_RAD = 116.397 * Math.PI / 180;
 
 // 速率档位
 export const SPEED_LEVELS = [1, 60, 600, 3600, 21600, 86400, 604800, 2592000, 7776000, 31536000];
@@ -18,7 +26,7 @@ export const SPEED_LABELS = [
     "1秒=1天", "1秒=1周", "1秒=1月", "1秒=1季", "1秒=1年"
 ];
 
-// 24 节气（角度从春分开始）
+// 24 节气（角度 = 太阳黄经，从春分开始）
 export const SOLAR_TERMS = [
     { name: "春分", angle: 0, color: "#00FF00" },
     { name: "清明", angle: 15, color: "#90EE90" },
@@ -51,7 +59,7 @@ export const MOON_PHASE_NAMES = [
     "新月", "峨眉月", "上弦月", "盈凸月", "满月", "亏凸月", "下弦月", "残月"
 ];
 
-// 城市标记
+// 城市标记（自定义城市会在运行时追加到此数组）
 export const CITIES = [
     { name: "北京", lat: 39.9042, lon: 116.397, color: 0xFF0000 },
     { name: "南宁", lat: 22.817, lon: 108.366, color: 0xFF8800 },
@@ -66,12 +74,18 @@ export const STATE = {
     camera: null,
     renderer: null,
     controls: null,
+    texLoader: null,
 
     sun: null,
     earth: null,
     earthGroup: null,
     moon: null,
     moonOrbitLine: null,
+    terminatorLine: null,
+
+    // 地面视角（太阳视运动）
+    ground: null,          // { group, arcDay, arcNight, sunMarker, cityName }
+    groundMode: false,
 
     simTime: Date.now(),
     lastRealTime: Date.now(),
@@ -79,6 +93,13 @@ export const STATE = {
 
     currentSpeedIndex: 0,
     currentViewMode: "sun",
+
+    // 功能开关
+    axialTiltOn: true,     // 地轴是否倾斜（四季成因对照实验）
+    showTerminator: true,  // 是否显示晨昏线
+
+    // 信息面板当前展示的城市（默认北京，点击城市标记可切换）
+    infoCity: CITIES[0],
 
     solarTermSprites: [],
     cityElements: [],

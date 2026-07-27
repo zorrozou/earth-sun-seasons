@@ -11,35 +11,49 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body { width: 100%; height: 100%; overflow: hidden; }
         body { font-family: -apple-system, 'Noto Sans SC', sans-serif; background: #000; color: #fff; touch-action: none; }
-        #canvas-container { width: 100vw; height: 100vh; cursor: grab; }
+        #canvas-container { width: 100vw; height: 100vh; cursor: grab; position: relative; }
         #canvas-container:active { cursor: grabbing; }
 
-        .toolbar { position: fixed; top: 12px; left: 12px; z-index: 20; display: flex; flex-direction: column; gap: 8px; }
-        .toolbar-row { display: flex; gap: 8px; }
-        .toolbar-btn { padding: 8px 14px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 13px; cursor: pointer; }
+        .toolbar { position: fixed; top: 12px; left: 12px; z-index: 20; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 24px); }
+        .toolbar-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        .toolbar-btn { padding: 8px 14px; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.15); border-radius: 18px; color: rgba(255,255,255,0.7); text-decoration: none; font-size: 13px; cursor: pointer; white-space: nowrap; }
         .toolbar-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
 
-        #time-panel { background: rgba(8,10,20,0.85); border-radius: 12px; padding: 8px 14px; }
+        #time-panel { background: rgba(8,10,20,0.85); border-radius: 12px; padding: 8px 14px; align-self: flex-start; }
         #sim-time { font-size: 16px; font-weight: 600; color: #FFD700; }
         #sim-date { font-size: 12px; color: rgba(255,255,255,0.6); margin-top: 2px; }
 
-        #info-panel { background: rgba(8,10,20,0.85); border-radius: 12px; padding: 10px 14px; margin-top: 8px; }
+        #info-panel { background: rgba(8,10,20,0.85); border-radius: 12px; padding: 10px 14px; margin-top: 0; max-height: 45vh; overflow-y: auto; }
         #info-panel h3 { font-size: 13px; color: #FFD700; margin-bottom: 8px; }
-        .stat { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 11px; }
+        .stat { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 11px; }
         .stat:last-child { border-bottom: none; }
-        .stat-label { color: rgba(255,255,255,0.5); }
-        .stat-value { color: #FFD700; font-weight: 500; }
+        .stat-label { color: rgba(255,255,255,0.5); white-space: nowrap; }
+        .stat-value { color: #FFD700; font-weight: 500; text-align: right; }
 
-        #time-adjust { position: fixed; top: 180px; left: 12px; background: rgba(8,10,20,0.9); border-radius: 12px; padding: 12px 16px; z-index: 20; display: none; flex-direction: column; gap: 10px; min-width: 200px; }
-        #time-adjust.show { display: flex; }
-        .time-row { display: flex; align-items: center; gap: 6px; justify-content: flex-start; }
+        .side-panel { position: fixed; left: 12px; background: rgba(8,10,20,0.92); border-radius: 12px; padding: 12px 16px; z-index: 25; display: none; flex-direction: column; gap: 10px; min-width: 220px; }
+        .side-panel.show { display: flex; }
+        .time-row { display: flex; align-items: center; gap: 6px; justify-content: flex-start; flex-wrap: wrap; }
         .time-row label { color: rgba(255,255,255,0.6); font-size: 12px; min-width: 24px; }
-        .time-row input { width: 50px; padding: 4px 6px; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; background: rgba(0,0,0,0.3); color: #fff; font-size: 14px; text-align: center; }
+        .time-row input { width: 56px; padding: 4px 6px; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; background: rgba(0,0,0,0.3); color: #fff; font-size: 14px; text-align: center; }
         .time-row input:focus { outline: none; border-color: #FFD700; }
-        #apply-time { padding: 6px 16px; background: #FFD700; border: none; border-radius: 6px; color: #000; font-size: 12px; cursor: pointer; margin-top: 4px; font-weight: 600; }
+        .panel-btn { padding: 6px 16px; background: #FFD700; border: none; border-radius: 6px; color: #000; font-size: 12px; cursor: pointer; font-weight: 600; }
+        .panel-btn.secondary { background: rgba(255,255,255,0.15); color: #fff; }
+        .panel-msg { font-size: 11px; color: rgba(255,255,255,0.6); }
+
+        #time-adjust { top: 200px; }
+        #city-add { top: 200px; }
+        #city-add .time-row input { width: 80px; }
+
+        /* 节气详情卡片 */
+        #term-card { position: fixed; top: 12px; right: 12px; z-index: 25; background: rgba(8,10,20,0.92); border: 1px solid rgba(255,215,0,0.25); border-radius: 12px; padding: 14px 18px; min-width: 210px; display: none; }
+        #term-card.show { display: block; }
+        #term-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        #term-card-name { font-size: 20px; font-weight: 700; }
+        #term-card-close { background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; cursor: pointer; padding: 2px 6px; }
+        #term-card-close:hover { color: #fff; }
 
         #controls { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: rgba(8,10,20,0.85); padding: 12px 20px; border-radius: 24px; z-index: 10; display: flex; align-items: center; gap: 12px; }
-        #speed-label { font-size: 12px; color: rgba(255,255,255,0.6); min-width: 50px; }
+        #speed-label { font-size: 12px; color: rgba(255,255,255,0.6); min-width: 30px; }
         #speed-value { font-size: 14px; font-weight: 600; color: #FFD700; min-width: 70px; text-align: center; }
         #speed-slider { width: 150px; height: 6px; -webkit-appearance: none; background: rgba(255,255,255,0.15); border-radius: 3px; outline: none; }
         #speed-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #FFD700; cursor: pointer; }
@@ -47,7 +61,7 @@
         #pause-btn { padding: 8px 16px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.3); color: white; border-radius: 8px; cursor: pointer; font-size: 13px; }
 
         .loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 16px; color: rgba(255,255,255,0.5); z-index: 100; }
-        .hint { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.3); font-size: 11px; z-index: 10; pointer-events: none; }
+        .hint { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.3); font-size: 11px; z-index: 10; pointer-events: none; white-space: nowrap; }
         .key-hints { position: fixed; bottom: 8px; left: 8px; color: rgba(255,255,255,0.3); font-size: 10px; z-index: 5; }
 
         @media (max-width: 600px) {
@@ -55,11 +69,13 @@
             .toolbar-btn { padding: 6px 10px; font-size: 11px; }
             #time-panel { padding: 6px 10px; }
             #sim-time { font-size: 14px; }
-            #time-adjust { top: 150px; left: 8px; min-width: 180px; }
+            #info-panel { max-height: 32vh; }
+            .side-panel { top: auto; bottom: 130px; min-width: 190px; }
             #controls { padding: 10px 14px; }
             #speed-slider { width: 100px; }
             .hint { bottom: 60px; font-size: 10px; }
             .key-hints { display: none; }
+            #term-card { top: auto; bottom: 130px; right: 8px; min-width: 180px; }
         }
     </style>
 </head>
@@ -69,6 +85,13 @@
             <a href="/" class="toolbar-btn">← 返回</a>
             <button id="adjust-btn" class="toolbar-btn">📅 调整</button>
             <button id="reset-btn" class="toolbar-btn">🔄 当前</button>
+            <button id="screenshot-btn" class="toolbar-btn">📷 截图</button>
+        </div>
+        <div class="toolbar-row">
+            <button id="tilt-btn" class="toolbar-btn">🌍 地轴: 倾斜</button>
+            <button id="terminator-btn" class="toolbar-btn">🌗 晨昏线: 开</button>
+            <button id="ground-btn" class="toolbar-btn">🏙 地面视角</button>
+            <button id="city-btn" class="toolbar-btn">📍 城市</button>
         </div>
         <div id="time-panel">
             <div id="sim-time">00:00:00</div>
@@ -79,16 +102,19 @@
             <div class="stat"><span class="stat-label">当前视角</span><span class="stat-value" id="view-mode">太阳视角</span></div>
             <div class="stat"><span class="stat-label">北半球季节</span><span class="stat-value" id="season-name">春季</span></div>
             <div class="stat"><span class="stat-label">当前节气</span><span class="stat-value" id="solar-term">春分</span></div>
-            <div class="stat"><span class="stat-label">轨道角度</span><span class="stat-value" id="orbit-angle">0°</span></div>
+            <div class="stat"><span class="stat-label">太阳黄经</span><span class="stat-value" id="orbit-angle">0°</span></div>
             <div class="stat"><span class="stat-label">直射纬度</span><span class="stat-value" id="sun-latitude">0°</span></div>
-            <div class="stat"><span class="stat-label">北京昼长</span><span class="stat-value" id="day-length">--</span></div>
-            <div class="stat"><span class="stat-label">日出(北京)</span><span class="stat-value" id="sunrise">--</span></div>
-            <div class="stat"><span class="stat-label">日落(北京)</span><span class="stat-value" id="sunset">--</span></div>
+            <div class="stat"><span class="stat-label" id="day-length-label">昼长(北京)</span><span class="stat-value" id="day-length">--</span></div>
+            <div class="stat"><span class="stat-label" id="sunrise-label">日出(北京)</span><span class="stat-value" id="sunrise">--</span></div>
+            <div class="stat"><span class="stat-label" id="sunset-label">日落(北京)</span><span class="stat-value" id="sunset">--</span></div>
+            <div class="stat"><span class="stat-label" id="noon-alt-label">正午高度(北京)</span><span class="stat-value" id="noon-alt">--</span></div>
             <div class="stat"><span class="stat-label">月相</span><span class="stat-value" id="moon-phase">新月</span></div>
+            <div class="stat"><span class="stat-label">天象提示</span><span class="stat-value" id="eclipse-hint">--</span></div>
+            <span id="city-name-label" style="display:none">北京</span>
         </div>
     </div>
 
-    <div id="time-adjust">
+    <div id="time-adjust" class="side-panel">
         <div class="time-row">
             <label>年</label><input type="number" id="year-input" min="2000" max="2100">
             <label>月</label><input type="number" id="month-input" min="1" max="12">
@@ -99,13 +125,39 @@
             <label>分</label><input type="number" id="minute-input" min="0" max="59">
             <label>秒</label><input type="number" id="second-input" min="0" max="59">
         </div>
-        <button id="apply-time">应用时间</button>
+        <button id="apply-time" class="panel-btn">应用时间（北京时间）</button>
+    </div>
+
+    <div id="city-add" class="side-panel">
+        <div class="time-row">
+            <label>名称</label><input type="text" id="city-name-input" maxlength="10" placeholder="如：哈尔滨">
+        </div>
+        <div class="time-row">
+            <label>纬度</label><input type="number" id="city-lat-input" step="0.001" min="-90" max="90" placeholder="-90~90">
+            <label>经度</label><input type="number" id="city-lon-input" step="0.001" min="-180" max="180" placeholder="-180~180">
+        </div>
+        <div class="time-row">
+            <button id="city-add-btn" class="panel-btn">添加城市</button>
+            <button id="city-clear-btn" class="panel-btn secondary">清除自定义</button>
+        </div>
+        <div id="city-add-msg" class="panel-msg">添加后点击地图上的标记，可查看该城市昼长/日出日落/正午高度</div>
+    </div>
+
+    <div id="term-card">
+        <div id="term-card-head">
+            <span id="term-card-name">春分</span>
+            <button id="term-card-close">✕</button>
+        </div>
+        <div class="stat"><span class="stat-label">节气时刻(北京时间)</span><span class="stat-value" id="term-card-date">--</span></div>
+        <div class="stat"><span class="stat-label">太阳直射纬度</span><span class="stat-value" id="term-card-sunlat">--</span></div>
+        <div class="stat"><span class="stat-label">当日昼长</span><span class="stat-value" id="term-card-daylen">--</span></div>
+        <div class="stat"><span class="stat-label">正午太阳高度</span><span class="stat-value" id="term-card-noon">--</span></div>
     </div>
 
     <div id="canvas-container"></div>
     <div class="loading" id="loading">加载中...</div>
 
-    <div class="hint">点击节气标签跳转 · 拖动旋转 · 双指缩放 · 空格暂停</div>
+    <div class="hint">点击节气标签跳转 · 点击城市标记看数据 · 拖动旋转 · 双指缩放 · 空格暂停</div>
 
     <div id="controls">
         <span id="speed-label">速率</span>
@@ -114,7 +166,7 @@
         <button id="pause-btn">⏸ 暂停</button>
     </div>
 
-    <div class="key-hints">空格:暂停 | ←→:切换档位 | R:当前时间</div>
+    <div class="key-hints">空格:暂停 | ←→:切换档位 | R:当前时间 | Esc:返回太阳视角</div>
 
     <script type="importmap">
     {
@@ -123,6 +175,6 @@
         }
     }
     </script>
-    <script type="module" src="/earth-sun-seasons/js/main.js?v=4.0.0"></script>
+    <script type="module" src="/earth-sun-seasons/js/main.js?v=4.1.0"></script>
 </body>
 </html>
