@@ -128,14 +128,13 @@ function updateCameraFollow() {
         const offset = _tmpVec.copy(STATE.camera.position).sub(STATE.controls.target);
         STATE.controls.target.lerp(STATE.earthGroup.position, 0.1);
         STATE.camera.position.copy(STATE.controls.target).add(offset);
-    } else if (STATE.currentViewMode === 'ground' && STATE.ground) {
-        // 注视点：正午太阳方位的天空（随地球自转；方位由 setViewMode 计算）
-        const tgt = STATE.ground.tgtLocal || _tmpVec.set(0, 12, 12);
-        const targetLocal = _tmpVec.copy(tgt);
-        const targetWorld = STATE.ground.group.localToWorld(targetLocal.clone());
-        const offset = _tmpVec2.copy(STATE.camera.position).sub(STATE.controls.target);
-        STATE.controls.target.lerp(targetWorld, 0.15);
-        STATE.camera.position.copy(STATE.controls.target).add(offset);
+    } else if (STATE.currentViewMode === 'ground' && STATE.ground && STATE.ground.camLocalPos) {
+        // 相机与地面组刚性共转：相机/注视点保存在组的局部坐标系中，
+        // 每帧用组的最新世界矩阵还原 → 地球自转时相机精确跟着转
+        STATE.camera.position.copy(STATE.ground.camLocalPos)
+            .applyMatrix4(STATE.ground.group.matrixWorld);
+        STATE.controls.target.copy(STATE.ground.tgtLocalPos)
+            .applyMatrix4(STATE.ground.group.matrixWorld);
     }
 }
 
@@ -303,6 +302,16 @@ export function animate() {
     }
 
     STATE.controls.update();
+
+    // 地面视角：把 OrbitControls 拖动/缩放的结果存回地面组局部系，
+    // 实现"拖动=原地转头"且相机始终固定在地表
+    if (STATE.currentViewMode === 'ground' && STATE.ground && STATE.ground.camLocalPos) {
+        STATE.ground.camLocalPos.copy(
+            STATE.ground.group.worldToLocal(STATE.camera.position.clone()));
+        STATE.ground.tgtLocalPos.copy(
+            STATE.ground.group.worldToLocal(STATE.controls.target.clone()));
+    }
+
     STATE.renderer.render(STATE.scene, STATE.camera);
     STATE.frameCount++;
 }

@@ -23,7 +23,7 @@ function setViewMode(mode) {
     // 离开地面视角时隐藏地面组，并恢复月球到正常轨道位置（地面模式会将其拉远）
     if (STATE.ground) STATE.ground.group.visible = (mode === 'ground');
     STATE.groundMode = (mode === 'ground');
-    if (mode !== 'ground') updateEarthPosition();
+    if (mode !== 'ground') { updateEarthPosition(); STATE.controls.enablePan = true; }
 
     if (mode === 'sun') {
         STATE.camera.position.set(250, 150, 250);
@@ -45,17 +45,22 @@ function setViewMode(mode) {
         const noonAlt = Math.max(10 * Math.PI / 180,
             Math.min(80 * Math.PI / 180,
                 (90 - Math.abs(STATE.infoCity.lat - sunLat)) * Math.PI / 180));
-        const camLocal = new THREE.Vector3(-Math.sin(lookAz) * 16, 3, Math.cos(lookAz) * 16);
         const aimAlt = noonAlt / 2; // 注视点仰角取正午高度一半，让地平线与正午太阳同框
-        const tgtLocal = new THREE.Vector3(
-            Math.cos(aimAlt) * Math.sin(lookAz) * 24,
-            Math.sin(aimAlt) * 24,
-            -Math.cos(aimAlt) * Math.cos(lookAz) * 24);
+        // 相机真正站在地表：城市点上空 1.2、后退 2.5，视线前方 8 单位取景（拖动=原地转头）
+        const camLocal = new THREE.Vector3(-Math.sin(lookAz) * 2.5, 1.2, Math.cos(lookAz) * 2.5);
+        const lookDir = new THREE.Vector3(
+            Math.cos(aimAlt) * Math.sin(lookAz),
+            Math.sin(aimAlt),
+            -Math.cos(aimAlt) * Math.cos(lookAz));
+        const tgtLocal = camLocal.clone().addScaledVector(lookDir, 8);
         STATE.ground.tgtLocal = tgtLocal.clone();
+        STATE.ground.tgtLocalPos = tgtLocal.clone();
+        STATE.ground.camLocalPos = camLocal.clone();
         const camWorld = g.localToWorld(camLocal.clone());
         const tgtWorld = g.localToWorld(tgtLocal.clone());
         STATE.camera.position.copy(camWorld);
         STATE.controls.target.copy(tgtWorld);
+        STATE.controls.enablePan = false; // 地面视角禁用平移，防止漂离地面点
         if (viewEl) viewEl.textContent = '地面视角(' + STATE.infoCity.name + ')';
     }
     updateShareUrl();
