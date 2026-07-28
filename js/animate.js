@@ -77,6 +77,12 @@ export function updateEarthPosition() {
         const offset = moonOffset(moonAngle, MOON_ORBIT_RADIUS);
         STATE.moon.position.set(x + offset.x, offset.y, z + offset.z);
 
+        // 潮汐锁定：月球自转周期 = 公转周期，同一面（纹理正面中心，局部 +X）始终朝向地球。
+        // R_y(θ) 把局部 +X 映到 (cosθ, 0, −sinθ)，令其与"月球→地球"方向一致即可。
+        const edx = x - STATE.moon.position.x;
+        const edz = z - STATE.moon.position.z;
+        STATE.moon.rotation.set(0, Math.atan2(-edz, edx), 0);
+
         // 月球轨道线跟随地球（线本身已含白道倾角）
         if (STATE.moonOrbitLine) {
             STATE.moonOrbitLine.position.set(x, 0, z);
