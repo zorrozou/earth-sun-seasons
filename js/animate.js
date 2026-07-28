@@ -185,12 +185,12 @@ function updateGroundArc() {
     const d = new Date(STATE.simTime);
     const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
 
-    // 地面模式下：月球网格沿地心方向拉到 150（场景月轨被压缩在 1.7 倍地球半径，
-    // 近距视差可达 30°+，拉到 150 后视差 ~6°，月弧与月亮视觉重合）
-    if (STATE.moon) {
-        _tmpVec.copy(STATE.moon.position).sub(STATE.earthGroup.position).normalize();
-        STATE.moon.position.copy(STATE.earthGroup.position).addScaledVector(_tmpVec, 150);
-    }
+    // 地面模式下：太阳/月球网格每帧按弧线公式方向精确放置（以城市为基准点），
+    // 保证天上只有一个太阳/月亮且正好落在弧线上；退出地面视角时恢复（ui.js）
+    const q = _tmpQuat;
+    g.group.getWorldQuaternion(q);
+    const cityW = _tmpVec3;
+    g.group.getWorldPosition(cityW);
 
     // 场景以北京经线(116.397°E)对齐太阳，其它城市按经度差补时角
     const lonOffsetDeg = city.lon - 116.397;
@@ -243,13 +243,13 @@ function updateGroundArc() {
     posMoon.needsUpdate = true;
     g.moonArc.geometry.setDrawRange(0, nMoon);
 
-    // 当前月球位置标记
+    // 月球网格放到月弧公式方向（月相纹理不变，视觉与弧线完全重合）
     const maNow = moonAltAz(STATE.simTime, lat, lonOffsetDeg, eps);
-    g.moonMarker.position.set(
-        Math.cos(maNow.alt) * Math.sin(maNow.az) * R,
-        Math.sin(maNow.alt) * R,
-        -Math.cos(maNow.alt) * Math.cos(maNow.az) * R
-    );
+    const moonDirW = _tmpVec2.set(
+        Math.cos(maNow.alt) * Math.sin(maNow.az),
+        Math.sin(maNow.alt),
+        -Math.cos(maNow.alt) * Math.cos(maNow.az)).applyQuaternion(q);
+    STATE.moon.position.copy(cityW).addScaledVector(moonDirW, 120);
 
     // 当前太阳位置
     const H = (beijingHour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180;
@@ -257,11 +257,12 @@ function updateGroundArc() {
     const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
     const az = Math.atan2(Math.sin(H),
         Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
-    g.sunMarker.position.set(
-        Math.cos(alt) * Math.sin(az) * R,
-        Math.sin(alt) * R,
-        -Math.cos(alt) * Math.cos(az) * R
-    );
+    // 太阳网格放到日弧公式方向（视觉与弧线完全重合）
+    const sunDirW = _tmpVec.set(
+        Math.cos(alt) * Math.sin(az),
+        Math.sin(alt),
+        -Math.cos(alt) * Math.cos(az)).applyQuaternion(q);
+    STATE.sun.position.copy(cityW).addScaledVector(sunDirW, 190);
 }
 
 // ======== 主循环 ========

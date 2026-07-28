@@ -394,6 +394,7 @@ export function createGroundView() {
         new THREE.SphereGeometry(1.6, 16, 16),
         new THREE.MeshBasicMaterial({ color: 0xDDE8F5 })
     );
+    moonMarker.visible = false; // 位置指示由 3D 月球网格担任，避免"两个月亮"
     group.add(moonMarker);
 
     // 当前太阳位置标记（球体 + 光晕，远距离也找得到）
@@ -415,6 +416,7 @@ export function createGroundView() {
     const mglow = new THREE.Sprite(new THREE.SpriteMaterial({ map: mglowTex, transparent: true, opacity: 0.9 }));
     mglow.scale.set(14, 14, 1);
     sunMarker.add(mglow);
+    sunMarker.visible = false; // 位置指示由 3D 太阳网格担任，避免"两个太阳"
     group.add(sunMarker);
 
     group.visible = false;

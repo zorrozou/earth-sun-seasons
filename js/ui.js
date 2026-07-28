@@ -23,7 +23,11 @@ function setViewMode(mode) {
     // 离开地面视角时隐藏地面组，并恢复月球到正常轨道位置（地面模式会将其拉远）
     if (STATE.ground) STATE.ground.group.visible = (mode === 'ground');
     STATE.groundMode = (mode === 'ground');
-    if (mode !== 'ground') { updateEarthPosition(); STATE.controls.enablePan = true; }
+    if (mode !== 'ground') {
+        updateEarthPosition();
+        STATE.controls.enablePan = true;
+        STATE.sun.position.set(0, 0, 0); // 恢复太阳到场景原点（地面模式会将其移出）
+    }
 
     if (mode === 'sun') {
         STATE.camera.position.set(250, 150, 250);
