@@ -129,8 +129,8 @@ function updateCameraFollow() {
         STATE.camera.position.copy(STATE.controls.target).add(offset);
     } else if (STATE.currentViewMode === 'ground' && STATE.ground) {
         // 注视点：正午太阳方位的天空（随地球自转；方位由 setViewMode 计算）
-        const az = STATE.ground.lookAz !== undefined ? STATE.ground.lookAz : Math.PI;
-        const targetLocal = _tmpVec.set(Math.sin(az) * 12, 9, Math.cos(az) * 12);
+        const tgt = STATE.ground.tgtLocal || _tmpVec.set(0, 12, 12);
+        const targetLocal = _tmpVec.copy(tgt);
         const targetWorld = STATE.ground.group.localToWorld(targetLocal.clone());
         const offset = _tmpVec2.copy(STATE.camera.position).sub(STATE.controls.target);
         STATE.controls.target.lerp(targetWorld, 0.15);
@@ -138,7 +138,8 @@ function updateCameraFollow() {
     }
 }
 
-// 地面视角：太阳周日视运动弧线 + 当前太阳位置（当地 ENU 坐标）
+// 地面视角：太阳周日视运动弧线 + 当前太阳位置
+// 当地水平坐标：+X 东、+Y 天顶、+Z 南（方位角自北起算，故 z 取负）
 function updateGroundArc() {
     if (!STATE.ground || !STATE.ground.group.visible) return;
     const g = STATE.ground;
@@ -146,7 +147,11 @@ function updateGroundArc() {
     const lat = city.lat * Math.PI / 180;
 
     const orbitAngle = calculateOrbitAngle(STATE.simTime);
-    const decl = calculateSunLatitude(orbitAngle, STATE.simTime) * Math.PI / 180;
+    const declDeg = calculateSunLatitude(orbitAngle, STATE.simTime);
+    const decl = declDeg * Math.PI / 180;
+
+    // 正午太阳方位（北半球看南/南半球看北/热带随直射点），供相机跟随使用
+    g.lookAz = (city.lat >= declDeg) ? Math.PI : 0;
 
     const d = new Date(STATE.simTime);
     const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
@@ -155,7 +160,9 @@ function updateGroundArc() {
     const posDay = g.arcDay.geometry.attributes.position;
     const posNight = g.arcNight.geometry.attributes.position;
     const n = g.arcPoints;
+    let nDay = 0, nNight = 0;
 
+    // 昼弧/夜弧分别连续填充 + drawRange 截断，避免"藏点"导致的长线尖刺
     for (let i = 0; i < n; i++) {
         const hour = (i / (n - 1)) * 24;
         const H = (hour - 12) * 15 * Math.PI / 180; // 时角
@@ -166,18 +173,18 @@ function updateGroundArc() {
             Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
         const px = Math.cos(alt) * Math.sin(az) * R;
         const py = Math.sin(alt) * R;
-        const pz = Math.cos(alt) * Math.cos(az) * R;
+        const pz = -Math.cos(alt) * Math.cos(az) * R;
 
         if (alt >= -0.0145) { // 含折射修正的地平以上 → 昼弧
-            posDay.setXYZ(i, px, py, pz);
-            posNight.setXYZ(i, px, -9999, pz); // 藏到地下
+            posDay.setXYZ(nDay++, px, py, pz);
         } else {
-            posNight.setXYZ(i, px, py, pz);
-            posDay.setXYZ(i, px, -9999, pz);
+            posNight.setXYZ(nNight++, px, py, pz);
         }
     }
     posDay.needsUpdate = true;
     posNight.needsUpdate = true;
+    g.arcDay.geometry.setDrawRange(0, nDay);
+    g.arcNight.geometry.setDrawRange(0, nNight);
 
     // 当前太阳位置
     const H = (beijingHour - 12) * 15 * Math.PI / 180;
@@ -188,7 +195,7 @@ function updateGroundArc() {
     g.sunMarker.position.set(
         Math.cos(alt) * Math.sin(az) * R,
         Math.sin(alt) * R,
-        Math.cos(alt) * Math.cos(az) * R
+        -Math.cos(alt) * Math.cos(az) * R
     );
 }
 

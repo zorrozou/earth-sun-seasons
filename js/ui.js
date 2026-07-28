@@ -16,6 +16,10 @@ function setViewMode(mode) {
     STATE.currentViewMode = mode;
     const viewEl = document.getElementById('view-mode');
 
+    // 地面视角用 75° 广角（要同时装下地平线与正午太阳），其他视角 60°
+    STATE.camera.fov = (mode === 'ground') ? 75 : 60;
+    STATE.camera.updateProjectionMatrix();
+
     // 离开地面视角时隐藏地面组
     if (STATE.ground) STATE.ground.group.visible = (mode === 'ground');
     STATE.groundMode = (mode === 'ground');
@@ -36,8 +40,17 @@ function setViewMode(mode) {
         const sunLat = calculateSunLatitude(calculateOrbitAngle(STATE.simTime), STATE.simTime);
         const lookAz = (STATE.infoCity.lat >= sunLat) ? Math.PI : 0;
         STATE.ground.lookAz = lookAz;
-        const camLocal = new THREE.Vector3(-Math.sin(lookAz) * 16, 3, -Math.cos(lookAz) * 16);
-        const tgtLocal = new THREE.Vector3(Math.sin(lookAz) * 12, 9, Math.cos(lookAz) * 12);
+        // 相机注视点对准"正午太阳"方向（太阳弧最高点在视野中心附近）
+        const noonAlt = Math.max(10 * Math.PI / 180,
+            Math.min(80 * Math.PI / 180,
+                (90 - Math.abs(STATE.infoCity.lat - sunLat)) * Math.PI / 180));
+        const camLocal = new THREE.Vector3(-Math.sin(lookAz) * 16, 3, Math.cos(lookAz) * 16);
+        const aimAlt = noonAlt / 2; // 注视点仰角取正午高度一半，让地平线与正午太阳同框
+        const tgtLocal = new THREE.Vector3(
+            Math.cos(aimAlt) * Math.sin(lookAz) * 24,
+            Math.sin(aimAlt) * 24,
+            -Math.cos(aimAlt) * Math.cos(lookAz) * 24);
+        STATE.ground.tgtLocal = tgtLocal.clone();
         const camWorld = g.localToWorld(camLocal.clone());
         const tgtWorld = g.localToWorld(tgtLocal.clone());
         STATE.camera.position.copy(camWorld);
