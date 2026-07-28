@@ -7,6 +7,7 @@ import {
 } from './state.js';
 import {
     calculateOrbitAngle, calculateMoonPhase, calculateSunLatitude,
+    solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg,
     updateTimeDisplay, updateInfoPanel,
 } from './astronomy.js';
 import { moonOffset, orientGroundView, latLonToVec3 } from './bodies.js';
@@ -138,6 +139,35 @@ function updateCameraFollow() {
     }
 }
 
+// 月球高度角/方位角（当地水平坐标；与 3D 月球同模型，保证标记与月球网格重合）
+function moonAltAz(t, lat, lonOffsetDeg, eps) {
+    const phase = calculateMoonPhase(t);
+    const sunLonDeg = solarLongitudeDeg(t);
+    const lamTrue = (sunLonDeg + phase * 360) * Math.PI / 180; // 月球真黄经
+    const beta = moonEclipticLatDeg(t) * Math.PI / 180;        // 月球黄纬（场景同模型）
+
+    // 黄赤道转换
+    const decl = Math.asin(
+        Math.sin(beta) * Math.cos(eps) + Math.cos(beta) * Math.sin(eps) * Math.sin(lamTrue));
+    const raM = Math.atan2(
+        Math.sin(lamTrue) * Math.cos(eps) - Math.tan(beta) * Math.sin(eps),
+        Math.cos(lamTrue));
+    const sunLonRad = sunLonDeg * Math.PI / 180;
+    const raS = Math.atan2(Math.sin(sunLonRad) * Math.cos(eps), Math.cos(sunLonRad));
+
+    // 时角 = 太阳时角 + 日月经度差（场景按时钟对齐太阳，不用均时差，与 3D 一致）
+    const d = new Date(t);
+    const bjHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
+    // 场景按北京经线对齐太阳，其它城市按经度差补时角
+    const H = (bjHour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180 + (raS - raM);
+
+    const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
+    const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+    const az = Math.atan2(Math.sin(H),
+        Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
+    return { alt: alt, az: az };
+}
+
 // 地面视角：太阳周日视运动弧线 + 当前太阳位置
 // 当地水平坐标：+X 东、+Y 天顶、+Z 南（方位角自北起算，故 z 取负）
 function updateGroundArc() {
@@ -156,6 +186,16 @@ function updateGroundArc() {
     const d = new Date(STATE.simTime);
     const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
 
+    // 地面模式下：月球网格沿地心方向拉到 150（场景月轨被压缩在 1.7 倍地球半径，
+    // 近距视差可达 30°+，拉到 150 后视差 ~6°，月弧与月亮视觉重合）
+    if (STATE.moon) {
+        _tmpVec.copy(STATE.moon.position).sub(STATE.earthGroup.position).normalize();
+        STATE.moon.position.copy(STATE.earthGroup.position).addScaledVector(_tmpVec, 150);
+    }
+
+    // 场景以北京经线(116.397°E)对齐太阳，其它城市按经度差补时角
+    const lonOffsetDeg = city.lon - 116.397;
+
     const R = 48;
     const posDay = g.arcDay.geometry.attributes.position;
     const posNight = g.arcNight.geometry.attributes.position;
@@ -165,7 +205,7 @@ function updateGroundArc() {
     // 昼弧/夜弧分别连续填充 + drawRange 截断，避免"藏点"导致的长线尖刺
     for (let i = 0; i < n; i++) {
         const hour = (i / (n - 1)) * 24;
-        const H = (hour - 12) * 15 * Math.PI / 180; // 时角
+        const H = (hour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180; // 时角
         const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
         const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
         // 方位角（自北向东），NOAA 公式
@@ -186,8 +226,34 @@ function updateGroundArc() {
     g.arcDay.geometry.setDrawRange(0, nDay);
     g.arcNight.geometry.setDrawRange(0, nNight);
 
+    // ---- 月亮周日弧线：与 3D 场景同一模型（黄经 λ_sun+phase·360°，5° 白道）----
+    // 对当天北京 0~24 点逐小时采样，转成地面高度角/方位角
+    const dayStart = Math.floor((STATE.simTime + 8 * 3600000) / 86400000) * 86400000 - 8 * 36000000;
+    const eps = obliquityDeg(STATE.simTime) * Math.PI / 180;
+    const posMoon = g.moonArc.geometry.attributes.position;
+    let nMoon = 0;
+
+    for (let i = 0; i < n; i++) {
+        const t = dayStart + (i / (n - 1)) * 24 * 3600000;
+        const ma = moonAltAz(t, lat, lonOffsetDeg, eps);
+        posMoon.setXYZ(nMoon++,
+            Math.cos(ma.alt) * Math.sin(ma.az) * R,
+            Math.sin(ma.alt) * R,
+            -Math.cos(ma.alt) * Math.cos(ma.az) * R);
+    }
+    posMoon.needsUpdate = true;
+    g.moonArc.geometry.setDrawRange(0, nMoon);
+
+    // 当前月球位置标记
+    const maNow = moonAltAz(STATE.simTime, lat, lonOffsetDeg, eps);
+    g.moonMarker.position.set(
+        Math.cos(maNow.alt) * Math.sin(maNow.az) * R,
+        Math.sin(maNow.alt) * R,
+        -Math.cos(maNow.alt) * Math.cos(maNow.az) * R
+    );
+
     // 当前太阳位置
-    const H = (beijingHour - 12) * 15 * Math.PI / 180;
+    const H = (beijingHour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180;
     const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
     const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
     const az = Math.atan2(Math.sin(H),

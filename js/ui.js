@@ -20,9 +20,10 @@ function setViewMode(mode) {
     STATE.camera.fov = (mode === 'ground') ? 75 : 60;
     STATE.camera.updateProjectionMatrix();
 
-    // 离开地面视角时隐藏地面组
+    // 离开地面视角时隐藏地面组，并恢复月球到正常轨道位置（地面模式会将其拉远）
     if (STATE.ground) STATE.ground.group.visible = (mode === 'ground');
     STATE.groundMode = (mode === 'ground');
+    if (mode !== 'ground') updateEarthPosition();
 
     if (mode === 'sun') {
         STATE.camera.position.set(250, 150, 250);

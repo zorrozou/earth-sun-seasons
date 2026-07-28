@@ -383,6 +383,19 @@ export function createGroundView() {
         new THREE.LineBasicMaterial({ color: 0x445566, transparent: true, opacity: 0.35 }));
     group.add(arcNight);
 
+    // 月亮周日弧线（全天轨迹，苍白色）+ 当前月球位置标记
+    const moonArcGeo = new THREE.BufferGeometry();
+    moonArcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
+    const moonArc = new THREE.Line(moonArcGeo,
+        new THREE.LineBasicMaterial({ color: 0xAFC8E8, transparent: true, opacity: 0.6 }));
+    group.add(moonArc);
+
+    const moonMarker = new THREE.Mesh(
+        new THREE.SphereGeometry(1.6, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xDDE8F5 })
+    );
+    group.add(moonMarker);
+
     // 当前太阳位置标记（球体 + 光晕，远距离也找得到）
     const sunMarker = new THREE.Mesh(
         new THREE.SphereGeometry(2.0, 16, 16),
@@ -407,7 +420,7 @@ export function createGroundView() {
     group.visible = false;
     STATE.earth.add(group);
 
-    STATE.ground = { group: group, arcDay: arcDay, arcNight: arcNight, sunMarker: sunMarker, arcPoints: ARC_POINTS };
+    STATE.ground = { group: group, arcDay: arcDay, arcNight: arcNight, sunMarker: sunMarker, moonArc: moonArc, moonMarker: moonMarker, arcPoints: ARC_POINTS };
 }
 
 // 把地面视角组定位/定向到指定城市
