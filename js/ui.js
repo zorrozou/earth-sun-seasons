@@ -12,6 +12,12 @@ import { addCityMarker, removeCityMarker, orientGroundView } from './bodies.js';
 const CUSTOM_CITIES_KEY = 'ess-custom-cities-v1';
 
 // ======== 视角切换 ========
+export function frameSunOverview() {
+    // Preserve the whole orbit on narrow displays, where the horizontal FOV is smaller.
+    const scale = 1 / Math.min(1, STATE.camera.aspect);
+    STATE.camera.position.set(250, 150, 250).multiplyScalar(scale);
+}
+
 function setViewMode(mode) {
     STATE.currentViewMode = mode;
     const viewEl = document.getElementById('view-mode');
@@ -30,7 +36,7 @@ function setViewMode(mode) {
     }
 
     if (mode === 'sun') {
-        STATE.camera.position.set(250, 150, 250);
+        frameSunOverview();
         STATE.controls.target.set(0, 0, 0);
         if (viewEl) viewEl.textContent = '太阳视角';
     } else if (mode === 'earth') {
@@ -233,7 +239,8 @@ export function initUI() {
         tiltBtn.addEventListener('click', function () {
             STATE.axialTiltOn = !STATE.axialTiltOn;
             STATE.earthGroup.rotation.x = STATE.axialTiltOn ? AXIAL_TILT_RAD : 0;
-            tiltBtn.textContent = STATE.axialTiltOn ? '🌍 地轴: 倾斜' : '🌍 地轴: 未倾斜';
+            tiltBtn.textContent = STATE.axialTiltOn ? '地轴倾斜' : '地轴直立';
+            tiltBtn.setAttribute('aria-pressed', String(STATE.axialTiltOn));
             updateEarthPosition();
             updateInfoPanel();
         });
@@ -244,7 +251,8 @@ export function initUI() {
     if (termBtn) {
         termBtn.addEventListener('click', function () {
             STATE.showTerminator = !STATE.showTerminator;
-            termBtn.textContent = STATE.showTerminator ? '🌗 晨昏线: 开' : '🌗 晨昏线: 关';
+            termBtn.textContent = STATE.showTerminator ? '晨昏线开' : '晨昏线关';
+            termBtn.setAttribute('aria-pressed', String(STATE.showTerminator));
             updateEarthPosition();
         });
     }
@@ -335,6 +343,7 @@ export function initUI() {
 
     // ---- 键盘 ----
     document.addEventListener('keydown', function (e) {
+        if (e.code !== 'Escape' && e.target.closest?.('input, select, button, summary, a, textarea, [contenteditable="true"]')) return;
         if (e.code === 'Space') {
             e.preventDefault();
             togglePause();
@@ -370,7 +379,13 @@ export function initUI() {
     window.addEventListener('resize', function () {
         if (resizeTimer) clearTimeout(resizeTimer);
         resizeTimer = setTimeout(function () {
+            const oldAspect = STATE.camera.aspect;
             STATE.camera.aspect = window.innerWidth / window.innerHeight;
+            STATE.controls.maxDistance = 800 / Math.min(1, STATE.camera.aspect);
+            if (STATE.currentViewMode === 'sun') {
+                const factor = Math.min(1, oldAspect) / Math.min(1, STATE.camera.aspect);
+                STATE.camera.position.sub(STATE.controls.target).multiplyScalar(factor).add(STATE.controls.target);
+            }
             STATE.camera.updateProjectionMatrix();
             STATE.renderer.setSize(window.innerWidth, window.innerHeight);
         }, 150);

@@ -6,7 +6,7 @@ import { STATE } from './state.js';
 import { updateTimeDisplay } from './astronomy.js';
 import { createSun, createOrbit, createEarth, createMoon, createSolarTermLabels, createGroundView } from './bodies.js';
 import { updateEarthPosition, animate } from './animate.js';
-import { initUI, applyUrlParams, setViewMode } from './ui.js';
+import { initUI, applyUrlParams, setViewMode, frameSunOverview } from './ui.js';
 
 function main() {
     try {
@@ -33,7 +33,7 @@ function main() {
 
         // ---- 相机 ----
         STATE.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
-        STATE.camera.position.set(250, 150, 250);
+        frameSunOverview();
 
         // ---- 渲染器 ----
         STATE.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -46,7 +46,7 @@ function main() {
         STATE.controls.enableDamping = true;
         STATE.controls.dampingFactor = 0.08;
         STATE.controls.minDistance = 0.5;
-        STATE.controls.maxDistance = 800;
+        STATE.controls.maxDistance = 800 / Math.min(1, STATE.camera.aspect);
 
         // ---- 光照 ----
         // r170 物理光照模型：decay=0 不衰减，适合大尺度场景

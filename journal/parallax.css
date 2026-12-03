@@ -1,0 +1,47 @@
+@font-face {
+  font-family: Parallax Display;
+  src: url("instrument-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  --journal-paper: #f4f1e9;
+  --journal-ink: #252822;
+  --journal-night: #141614;
+  --journal-brass: #dcbb91;
+  --journal-muted: #c0c1b4;
+  --journal-line: #55584b;
+  --journal-glass: rgb(21 24 21 / 94%);
+  --journal-serif: "Songti SC", "Noto Serif CJK SC", STSong, SimSun, Georgia, serif;
+  --journal-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mast-height: 54px;
+}
+.px-mast {
+  box-sizing: border-box;
+  min-height: var(--mast-height);
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.5vw, 36px);
+  padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
+  background: var(--journal-night);
+  color: var(--journal-paper);
+  border-bottom: 1px solid #41453b;
+  font-family: var(--journal-sans);
+}
+.px-brand { display: inline-flex; align-items: center; gap: 9px; color: var(--journal-paper); text-decoration: none; white-space: nowrap; }
+.px-brand em { font: italic 400 27px/1 "Parallax Display", Georgia, serif; letter-spacing: -.01em; }
+.px-brand small { border-left: 1px solid #757567; padding-left: 9px; font: 500 12px/1 var(--journal-serif); letter-spacing: .09em; }
+.px-brand:hover, .px-index:hover { color: var(--journal-brass); }
+.px-mast h1 { color: var(--journal-paper); font: 500 19px/1.25 var(--journal-serif); margin: 0; white-space: nowrap; letter-spacing: .025em; }
+.px-index { font: 12px var(--journal-sans); color: var(--journal-muted); text-decoration: none; margin-left: auto; white-space: nowrap; padding: 8px 0; }
+.px-mast a:focus-visible { outline: 2px solid var(--journal-brass); outline-offset: 3px; }
+@media (max-width: 600px) {
+  :root { --mast-height: 46px; }
+  .px-mast { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); gap: 13px; }
+  .px-brand { gap: 7px; }
+  .px-brand em { font-size: 24px; }
+  .px-brand small { font-size: 11px; padding-left: 7px; }
+  .px-mast h1 { font-size: 16px; }
+  .px-index { font-size: 11px; }
+}
