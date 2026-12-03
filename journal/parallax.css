@@ -13,8 +13,8 @@
   --journal-muted: #c0c1b4;
   --journal-line: #55584b;
   --journal-glass: rgb(21 24 21 / 94%);
-  --journal-serif: "Songti SC", "Noto Serif CJK SC", STSong, SimSun, Georgia, serif;
-  --journal-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --journal-serif: var(--px-han-title, "LXGW WenKai GB", "Kaiti SC", "Songti SC", Georgia, serif);
+  --journal-sans: var(--px-han-text, -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif);
   --mast-height: 54px;
 }
 .px-mast {
