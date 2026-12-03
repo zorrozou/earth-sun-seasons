@@ -18,12 +18,27 @@ export function frameSunOverview() {
     STATE.camera.position.set(250, 150, 250).multiplyScalar(scale);
 }
 
-function setViewMode(mode) {
+function setViewMode(mode, share = true) {
     STATE.currentViewMode = mode;
     const viewEl = document.getElementById('view-mode');
+    const groundMode = mode === 'ground';
+    document.querySelectorAll('[data-view]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.view === mode));
+    });
+    STATE.earth.material.visible = !groundMode;
+    STATE.clouds.visible = !groundMode;
+    STATE.atmosphere.visible = !groundMode;
+    STATE.guides.visible = !groundMode;
+    STATE.orbit.visible = mode === 'sun';
+    STATE.moonOrbitLine.visible = !groundMode;
+    STATE.solarTermSprites.forEach(sprite => { sprite.visible = mode === 'sun'; });
+    STATE.camera.up.set(0, 1, 0);
+    document.querySelectorAll('[data-key]').forEach(key => {
+        key.hidden = key.dataset.key !== mode;
+    });
 
-    // 地面视角用 75° 广角（要同时装下地平线与正午太阳），其他视角 60°
-    STATE.camera.fov = (mode === 'ground') ? 75 : 60;
+    // A wide field keeps the horizon and the noon sun in one frame.
+    STATE.camera.fov = (mode === 'ground') ? 96 : 60;
     STATE.camera.updateProjectionMatrix();
 
     // 离开地面视角时隐藏地面组，并恢复月球到正常轨道位置（地面模式会将其拉远）
@@ -32,6 +47,7 @@ function setViewMode(mode) {
     if (mode !== 'ground') {
         updateEarthPosition();
         STATE.controls.enablePan = true;
+        STATE.sunLight.position.set(0, 0, 0);
         STATE.sun.position.set(0, 0, 0); // 恢复太阳到场景原点（地面模式会将其移出）
     }
 
@@ -41,7 +57,11 @@ function setViewMode(mode) {
         if (viewEl) viewEl.textContent = '太阳视角';
     } else if (mode === 'earth') {
         const earthPos = STATE.earthGroup.position.clone();
-        STATE.camera.position.copy(earthPos).add(new THREE.Vector3(0, 50, 80));
+        const offset = STATE.earth.material.uniforms.sunDirection.value.clone();
+        offset.applyAxisAngle(STATE.camera.up, 0.96);
+        offset.y += 0.32;
+        const framing = 53 / Math.min(1, STATE.camera.aspect * 1.47);
+        STATE.camera.position.copy(earthPos).add(offset.setLength(framing));
         STATE.controls.target.copy(earthPos);
         if (viewEl) viewEl.textContent = '地球视角';
     } else if (mode === 'ground') {
@@ -53,11 +73,18 @@ function setViewMode(mode) {
         STATE.ground.lookAz = lookAz;
         // 相机注视点对准"正午太阳"方向（太阳弧最高点在视野中心附近）
         const noonAlt = Math.max(10 * Math.PI / 180,
-            Math.min(80 * Math.PI / 180,
+            Math.min(89 * Math.PI / 180,
                 (90 - Math.abs(STATE.infoCity.lat - sunLat)) * Math.PI / 180));
-        const aimAlt = noonAlt / 2; // 注视点仰角取正午高度一半，让地平线与正午太阳同框
-        // 相机真正站在地表：城市点上空 1.2、后退 2.5，视线前方 8 单位取景（拖动=原地转头）
-        const camLocal = new THREE.Vector3(-Math.sin(lookAz) * 2.5, 1.2, Math.cos(lookAz) * 2.5);
+        // On portrait screens keep the Sun below the toolbar and the horizon above
+        // the playback dock. Higher noon altitudes need a wider lens.
+        const narrow = STATE.camera.aspect < 0.85;
+        if (narrow) {
+            STATE.camera.fov = THREE.MathUtils.clamp(13 + 1.4 * THREE.MathUtils.radToDeg(noonAlt), 96, 132);
+            STATE.camera.updateProjectionMatrix();
+        }
+        const aimAlt = narrow ? Math.min(THREE.MathUtils.degToRad(54), noonAlt * 0.67) : noonAlt * 0.46;
+        // The eye and daily paths have the same local origin, eliminating teaching-diagram parallax.
+        const camLocal = new THREE.Vector3(0, 0.09, 0);
         const lookDir = new THREE.Vector3(
             Math.cos(aimAlt) * Math.sin(lookAz),
             Math.sin(aimAlt),
@@ -73,7 +100,7 @@ function setViewMode(mode) {
         STATE.controls.enablePan = false; // 地面视角禁用平移，防止漂离地面点
         if (viewEl) viewEl.textContent = '地面视角(' + STATE.infoCity.name + ')';
     }
-    updateShareUrl();
+    if (share) updateShareUrl();
 }
 
 // ======== 分享链接（?t=时间戳&v=视角&s=速率档）========
@@ -257,14 +284,9 @@ export function initUI() {
         });
     }
 
-    // ---- 地面视角按钮 ----
-    const groundBtn = document.getElementById('ground-btn');
-    if (groundBtn) {
-        groundBtn.addEventListener('click', function () {
-            if (STATE.currentViewMode === 'ground') setViewMode('sun');
-            else setViewMode('ground');
-        });
-    }
+    document.querySelectorAll('[data-view]').forEach(button => {
+        button.addEventListener('click', () => setViewMode(button.dataset.view));
+    });
 
     // ---- 截图按钮 ----
     const shotBtn = document.getElementById('screenshot-btn');
@@ -415,8 +437,9 @@ export function initUI() {
 
         // 城市标记优先（小目标，优先命中）
         const cityMeshes = STATE.cityElements.map(function (c) { return c.marker; });
-        const cityHits = raycaster.intersectObjects(cityMeshes);
-        if (cityHits.length > 0) {
+        const cityHits = STATE.currentViewMode === 'earth' ? raycaster.intersectObjects(cityMeshes) : [];
+        const globeHit = cityHits.length && raycaster.intersectObject(STATE.earth, false)[0];
+        if (cityHits.length && (!globeHit || cityHits[0].distance < globeHit.distance)) {
             const city = cityHits[0].object.userData.city;
             if (city) {
                 STATE.infoCity = city;
@@ -427,7 +450,7 @@ export function initUI() {
         }
 
         // 检测天体
-        const bodyIntersects = raycaster.intersectObjects([STATE.earth, STATE.sun], true);
+        const bodyIntersects = raycaster.intersectObjects(STATE.groundMode ? [STATE.sun] : [STATE.earth, STATE.sun], false);
         if (bodyIntersects.length > 0) {
             let obj = bodyIntersects[0].object;
             while (obj && obj !== STATE.earth && obj !== STATE.sun) obj = obj.parent;
@@ -437,7 +460,7 @@ export function initUI() {
         }
 
         // 检测节气标签：跳转到该节气 + 展示详情卡片
-        const termIntersects = raycaster.intersectObjects(STATE.solarTermSprites);
+        const termIntersects = STATE.currentViewMode === 'sun' ? raycaster.intersectObjects(STATE.solarTermSprites) : [];
         if (termIntersects.length > 0) {
             const termData = termIntersects[0].object.userData;
             const year = new Date(STATE.simTime).getFullYear();

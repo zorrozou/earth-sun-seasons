@@ -30,6 +30,7 @@ function main() {
 
         // ---- 场景 ----
         STATE.scene = new THREE.Scene();
+        STATE.scene.background = new THREE.Color(0x050a10);
 
         // ---- 相机 ----
         STATE.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
@@ -50,11 +51,12 @@ function main() {
 
         // ---- 光照 ----
         // r170 物理光照模型：decay=0 不衰减，适合大尺度场景
-        STATE.scene.add(new THREE.AmbientLight(0x222233, 1.5));
-        const sunLight = new THREE.PointLight(0xfff5e6, 8, 0);
+        STATE.scene.add(new THREE.AmbientLight(0xb3c5dd, 0.08));
+        const sunLight = new THREE.PointLight(0xfff9ec, 2.7, 0);
         sunLight.decay = 0;
         sunLight.position.set(0, 0, 0);
         STATE.scene.add(sunLight);
+        STATE.sunLight = sunLight;
 
         // ---- 星空 ----
         const sGeo = new THREE.BufferGeometry();
@@ -93,7 +95,7 @@ function main() {
         initUI();
 
         // ---- 应用 URL 中的视角 ----
-        if (urlView === 'earth' || urlView === 'ground') setViewMode(urlView);
+        setViewMode(['sun', 'ground'].includes(urlView) ? urlView : 'earth', false);
 
         // ---- 启动主循环 ----
         animate();

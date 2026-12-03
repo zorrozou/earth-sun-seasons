@@ -80,3 +80,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .key-hints, .hint { display: none; }
   #controls { bottom: 4px; }
 }
+
+.view-switch { border-bottom: 1px solid #494d43; padding-bottom: 6px; }
+.view-switch .toolbar-btn[aria-pressed="true"] { color: #e9f2e7; background: #354e48; border-color: #79978a; }
+.city-label { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 3px)); color: #f4eddb; font: 11px var(--journal-sans); white-space: nowrap; text-shadow: 0 1px 3px #101410, 0 0 6px #101410; }
+
+.view-key { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: #c7cabe; font-size: 11px; }
+.direct-key { width: 8px; height: 8px; border: 1.5px solid #ffdc8e; border-radius: 100%; }
+.arc-key { gap: 10px; }
+.arc-key span::before { content: ""; width: 10px; display: inline-block; margin: 0 4px 3px 0; border-top: 1.5px solid #f9cf8e; }
+.arc-key span:nth-child(2)::before { border-top: 1.5px dashed #f5a97c; }
+.arc-key span:nth-child(3)::before { border-top: 1.5px dashed #b9defb; }
+.arc-key span:nth-child(4)::before { border-top: 1.5px dotted #b4d6ea; }

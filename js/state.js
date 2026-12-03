@@ -61,11 +61,11 @@ export const MOON_PHASE_NAMES = [
 
 // 城市标记（自定义城市会在运行时追加到此数组）
 export const CITIES = [
-    { name: "北京", lat: 39.9042, lon: 116.397, color: 0xFF0000 },
-    { name: "南宁", lat: 22.817, lon: 108.366, color: 0xFF8800 },
-    { name: "深圳", lat: 22.543, lon: 114.058, color: 0x00FFFF },
-    { name: "柳州", lat: 24.326, lon: 109.411, color: 0xFF00FF },
-    { name: "丹东", lat: 40.129, lon: 124.383, color: 0xFFFF00 }
+    { name: "北京", lat: 39.9042, lon: 116.397, color: 0xf0c47e },
+    { name: "南宁", lat: 22.817, lon: 108.366, color: 0xaddad0 },
+    { name: "深圳", lat: 22.543, lon: 114.058, color: 0xa9d5e7 },
+    { name: "柳州", lat: 24.326, lon: 109.411, color: 0xe3b5ab },
+    { name: "丹东", lat: 40.129, lon: 124.383, color: 0xc4d6ac }
 ];
 
 // 可变运行时状态
@@ -77,6 +77,12 @@ export const STATE = {
     texLoader: null,
 
     sun: null,
+    sunLight: null,
+    orbit: null,
+    clouds: null,
+    atmosphere: null,
+    guides: null,
+    subsolar: null,
     earth: null,
     earthGroup: null,
     moon: null,
@@ -84,7 +90,7 @@ export const STATE = {
     terminatorLine: null,
 
     // 地面视角（太阳视运动）
-    ground: null,          // { group, arcDay, arcNight, sunMarker, cityName }
+    ground: null,
     groundMode: false,
 
     simTime: Date.now(),

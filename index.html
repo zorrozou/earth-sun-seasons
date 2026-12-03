@@ -10,7 +10,7 @@
     <meta name="theme-color" content="#141614">
     <link rel="stylesheet" href="/home-orbit/type/han-v1.css">
   <link rel="stylesheet" href="./journal/parallax.css?v=han-1">
-    <link rel="stylesheet" href="./journal/observatory.css">
+    <link rel="stylesheet" href="./journal/observatory.css?v=globe2">
 </head>
 <body>
     <header class="px-mast">
@@ -19,6 +19,11 @@
         <a class="px-index" href="https://zorrozou.online/#experiments">实验室 ↗</a>
     </header>
     <div class="toolbar">
+        <div class="toolbar-row view-switch" role="group" aria-label="观测视角">
+            <button type="button" data-view="earth" class="toolbar-btn" aria-pressed="true">地球近景</button>
+            <button type="button" data-view="sun" class="toolbar-btn" aria-pressed="false">公转全景</button>
+            <button type="button" id="ground-btn" data-view="ground" class="toolbar-btn" aria-pressed="false">地面视角</button>
+        </div>
         <div class="toolbar-row">
             <button id="adjust-btn" class="toolbar-btn">调整时间</button>
             <button id="reset-btn" class="toolbar-btn">当前时间</button>
@@ -27,7 +32,6 @@
         <div class="toolbar-row">
             <button id="tilt-btn" aria-pressed="true" class="toolbar-btn">地轴倾斜</button>
             <button id="terminator-btn" aria-pressed="true" class="toolbar-btn">晨昏线开</button>
-            <button id="ground-btn" class="toolbar-btn">地面视角</button>
             <button id="city-btn" class="toolbar-btn">自定义城市</button>
         </div>
         <div id="time-adjust" class="side-panel">
@@ -61,6 +65,11 @@
             <div id="sim-time">00:00:00</div>
             <div id="sim-date">2026-01-01</div>
         </div>
+        <div class="view-key" data-key="earth"><span class="direct-key"></span>太阳直射点</div>
+        <div class="view-key" data-key="sun" hidden>点选节气可跳转日期</div>
+        <div class="view-key arc-key" data-key="ground" hidden>
+            <span>当日日弧</span><span>夏至</span><span>冬至</span><span>月球</span>
+        </div>
     </div>
 
     <details id="info-panel" class="readout almanac">
@@ -92,7 +101,7 @@
     <div id="canvas-container"></div>
     <div class="loading" id="loading">加载中...</div>
 
-    <div class="hint">点击节气标签跳转 · 点击城市标记看数据 · 拖动旋转 · 双指缩放 · 空格暂停</div>
+    <div class="hint">拖动旋转 · 滚轮或双指缩放</div>
 
     <div id="controls">
         <label id="speed-label" for="speed-slider">速率</label>
@@ -108,10 +117,14 @@
     {
         "imports": {
             "three": "/earth-sun-seasons/lib/three.module.js",
-            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=parallax1"
+            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=globe2",
+            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=globe2",
+            "/earth-sun-seasons/js/materials.js": "/earth-sun-seasons/js/materials.js?v=globe2",
+            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=globe2",
+            "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=globe2"
         }
     }
     </script>
-    <script type="module" src="/earth-sun-seasons/js/main.js?v=parallax1"></script>
+    <script type="module" src="/earth-sun-seasons/js/main.js?v=globe2"></script>
 </body>
 </html>

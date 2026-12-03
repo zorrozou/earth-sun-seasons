@@ -3,14 +3,14 @@
 import * as THREE from 'three';
 import {
     STATE, SPEED_LEVELS, ORBIT_RADIUS, MOON_ORBIT_RADIUS, EARTH_RADIUS,
-    BEIJING_LON_RAD, BEIJING_LAT,
+    BEIJING_LON_RAD,
 } from './state.js';
 import {
     calculateOrbitAngle, calculateMoonPhase, calculateSunLatitude,
     solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg,
     updateTimeDisplay, updateInfoPanel,
 } from './astronomy.js';
-import { moonOffset, orientGroundView, latLonToVec3 } from './bodies.js';
+import { moonOffset, orbitRadiusAt } from './bodies.js';
 
 // 复用临时对象，避免每帧分配
 const _tmpVec = new THREE.Vector3();
@@ -23,12 +23,11 @@ export function updateEarthPosition() {
     const orbitAngle = calculateOrbitAngle(STATE.simTime);
 
     // 椭圆轨道（太阳位于焦点）
-    const e = 0.0167;
-    const a = ORBIT_RADIUS;
-    const r = a * (1 - e * e) / (1 + e * Math.cos(orbitAngle));
+    const r = orbitRadiusAt(orbitAngle);
     const x = Math.cos(orbitAngle) * r;
     const z = -Math.sin(orbitAngle) * r;
 
+    STATE.earthGroup.rotation.x = STATE.axialTiltOn ? THREE.MathUtils.degToRad(obliquityDeg(STATE.simTime)) : 0;
     STATE.earthGroup.position.set(x, 0, z);
     // 立即更新世界矩阵（月球位置计算依赖它）
     STATE.earthGroup.updateMatrixWorld(true);
@@ -36,7 +35,7 @@ export function updateEarthPosition() {
     // 地球自转（按北京时间，正午时北京所在经线正对太阳）
     const d = new Date(STATE.simTime);
     const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
-    const toSun = Math.atan2(-x, -z);
+    const toSun = Math.atan2(-x, -z * Math.cos(STATE.earthGroup.rotation.x));
     const rotationFromNoon = (beijingHour - 12) * Math.PI / 12;
     STATE.earth.rotation.y = toSun + rotationFromNoon - BEIJING_LON_RAD;
 
@@ -44,20 +43,26 @@ export function updateEarthPosition() {
     const sunDir = _tmpVec.set(-x, 0, -z).normalize();
     STATE.earth.material.uniforms.sunDirection.value.copy(sunDir);
 
+    // A slowly advected cloud composite, continuous across pause, seek and time lapse.
+    STATE.earth.material.uniforms.cloudShift.value = (STATE.simTime / (86400000 * 56)) % 1;
+    STATE.sun.rotation.y = (STATE.simTime / (86400000 * 25.4) % 1) * Math.PI * 2;
+    STATE.earth.updateMatrixWorld(true);
+    STATE.earth.getWorldQuaternion(_tmpQuat).invert();
+    const localSun = _tmpVec2.copy(sunDir).applyQuaternion(_tmpQuat);
+    STATE.subsolar.position.copy(localSun).multiplyScalar(EARTH_RADIUS * 1.009);
+    STATE.subsolar.quaternion.setFromUnitVectors(_tmpVec3.set(0, 0, 1), localSun);
+
     // 晨昏线（垂直于太阳方向的大圆，在地球局部坐标中）
     if (STATE.terminatorLine) {
         STATE.terminatorLine.visible = STATE.showTerminator;
         if (STATE.showTerminator) {
-            STATE.earth.updateMatrixWorld(true);
-            STATE.earth.getWorldQuaternion(_tmpQuat).invert();
-            const localSun = _tmpVec2.copy(sunDir).applyQuaternion(_tmpQuat);
             // 构造与 localSun 垂直的基
             const basis = new THREE.Vector3(0, 1, 0);
             if (Math.abs(localSun.y) > 0.9) basis.set(1, 0, 0);
             const u = _tmpVec3.crossVectors(localSun, basis).normalize();
             const v = new THREE.Vector3().crossVectors(localSun, u).normalize();
             const pos = STATE.terminatorLine.geometry.attributes.position;
-            const R = EARTH_RADIUS * 1.005;
+            const R = EARTH_RADIUS * 1.007;
             for (let i = 0; i <= 128; i++) {
                 const t = (i / 128) * Math.PI * 2;
                 const px = (u.x * Math.cos(t) + v.x * Math.sin(t)) * R;
@@ -93,44 +98,37 @@ export function updateEarthPosition() {
 
 // 更新城市标签投影
 function updateCityLabels() {
-    const camPos = STATE.camera.position;
-
-    STATE.cityElements.forEach(function (city) {
-        const worldPos = _tmpVec.copy(city.localPos);
-        STATE.earth.localToWorld(worldPos);
-
-        const earthWorldPos = _tmpVec2;
-        STATE.earth.getWorldPosition(earthWorldPos);
-        const toCamera = _tmpVec3.copy(camPos).sub(earthWorldPos).normalize();
-        const surfaceNormal = worldPos.clone().sub(earthWorldPos).normalize();
-        const dot = surfaceNormal.dot(toCamera);
-
-        if (dot > 0.15) {
-            const projected = worldPos.project(STATE.camera);
-            if (projected.z < 1) {
-                city.label.style.display = 'block';
-                city.label.style.left = ((projected.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-                city.label.style.top = ((-projected.y * 0.5 + 0.5) * window.innerHeight) + 'px';
-                const dist = camPos.distanceTo(worldPos);
-                city.label.style.opacity = Math.max(0.4, Math.min(1, 80 / dist));
-            } else {
-                city.label.style.display = 'none';
-            }
-        } else {
-            city.label.style.display = 'none';
+    const placed = [];
+    const isClose = STATE.currentViewMode === 'earth';
+    const camera = STATE.camera;
+    for (const city of STATE.cityElements) {
+        const point = STATE.earth.localToWorld(_tmpVec.copy(city.localPos));
+        const normal = _tmpVec2.copy(point).sub(STATE.earthGroup.position).normalize();
+        const facing = normal.dot(_tmpVec3.copy(camera.position).sub(point).normalize());
+        const projected = point.project(camera);
+        const x = (0.5 + projected.x * 0.5) * innerWidth;
+        const y = (0.5 - projected.y * 0.5) * innerHeight;
+        const overlaps = placed.some(btn => Math.abs(x - btn.x) < 35 && Math.abs(y - btn.y) < 17);
+        const show = isClose && facing > 0.10 && projected.z < 1 && !overlaps;
+        city.label.hidden = !show;
+        if (show) {
+            city.label.style.left = x + 'px';
+            city.label.style.top = y + 'px';
+            placed.push({x, y});
         }
-    });
+    }
 }
 
 // 相机跟随：地球视角跟地球；地面视角站在城市表面
 function updateCameraFollow() {
     if (STATE.currentViewMode === 'earth' && STATE.earthGroup) {
         const offset = _tmpVec.copy(STATE.camera.position).sub(STATE.controls.target);
-        STATE.controls.target.lerp(STATE.earthGroup.position, 0.1);
+        STATE.controls.target.copy(STATE.earthGroup.position);
         STATE.camera.position.copy(STATE.controls.target).add(offset);
     } else if (STATE.currentViewMode === 'ground' && STATE.ground && STATE.ground.camLocalPos) {
         // 相机与地面组刚性共转：相机/注视点保存在组的局部坐标系中，
         // 每帧用组的最新世界矩阵还原 → 地球自转时相机精确跟着转
+        STATE.camera.up.set(0, 1, 0).transformDirection(STATE.ground.group.matrixWorld);
         STATE.camera.position.copy(STATE.ground.camLocalPos)
             .applyMatrix4(STATE.ground.group.matrixWorld);
         STATE.controls.target.copy(STATE.ground.tgtLocalPos)
@@ -167,6 +165,28 @@ function moonAltAz(t, lat, lonOffsetDeg, eps) {
     return { alt: alt, az: az };
 }
 
+// Horizontal solar coordinates in the city's east, up, south frame. A continuous
+// hour-angle interval handles midnight wrap and both polar limits without a seam.
+function sampleSolarArc(arc, latitude, declination, daylight, radius) {
+    const sd = Math.sin(declination), cd = Math.cos(declination);
+    const sl = Math.sin(latitude), cl = Math.cos(latitude);
+    const limit = (Math.sin(-0.0145) - sl * sd) / Math.max(1e-12, cl * cd);
+    const sunset = Math.acos(THREE.MathUtils.clamp(limit, -1, 1));
+    const start = daylight ? -sunset : sunset;
+    const end = daylight ? sunset : 2 * Math.PI - sunset;
+    const pos = arc.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const hour = start + (end - start) * i / (pos.count - 1);
+        const meridian = cd * Math.cos(hour);
+        pos.setXYZ(i, -radius * cd * Math.sin(hour), radius * (sl * sd + cl * meridian),
+            radius * (sl * meridian - cl * sd));
+    }
+    pos.needsUpdate = true;
+    arc.geometry.setDrawRange(0, end - start < 1e-8 ? 0 : pos.count);
+    if (arc.material.isLineDashedMaterial) arc.computeLineDistances();
+    arc.geometry.computeBoundingSphere();
+}
+
 // 地面视角：太阳周日视运动弧线 + 当前太阳位置
 // 当地水平坐标：+X 东、+Y 天顶、+Z 南（方位角自北起算，故 z 取负）
 function updateGroundArc() {
@@ -196,52 +216,39 @@ function updateGroundArc() {
     const lonOffsetDeg = city.lon - 116.397;
 
     const R = 48;
-    const posDay = g.arcDay.geometry.attributes.position;
-    const posNight = g.arcNight.geometry.attributes.position;
-    const n = g.arcPoints;
-    let nDay = 0, nNight = 0;
-
-    // 昼弧/夜弧分别连续填充 + drawRange 截断，避免"藏点"导致的长线尖刺
-    for (let i = 0; i < n; i++) {
-        const hour = (i / (n - 1)) * 24;
-        const H = (hour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180; // 时角
-        const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
-        const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
-        // 方位角（自北向东），NOAA 公式
-        const az = Math.atan2(Math.sin(H),
-            Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
-        const px = Math.cos(alt) * Math.sin(az) * R;
-        const py = Math.sin(alt) * R;
-        const pz = -Math.cos(alt) * Math.cos(az) * R;
-
-        if (alt >= -0.0145) { // 含折射修正的地平以上 → 昼弧
-            posDay.setXYZ(nDay++, px, py, pz);
-        } else {
-            posNight.setXYZ(nNight++, px, py, pz);
+    const dayStart = Math.floor((STATE.simTime + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
+    const eps = STATE.earthGroup.rotation.x;
+    if (dayStart !== g.trackDate || g.trackCity !== city || g.trackTilt !== STATE.axialTiltOn) {
+        g.trackDate = dayStart;
+        g.trackCity = city;
+        g.trackTilt = STATE.axialTiltOn;
+        const n = g.arcPoints;
+        sampleSolarArc(g.arcDay, lat, decl, true, R);
+        sampleSolarArc(g.arcNight, lat, decl, false, R);
+        for (const [index, solstice] of [eps, -eps].entries()) {
+            sampleSolarArc(g.solstices[index], lat, solstice, true, R);
+            // Coincident reference and current-day paths need only a single stroke.
+            g.solstices[index].visible = STATE.axialTiltOn && Math.abs(solstice - decl) > 0.005;
         }
-    }
-    posDay.needsUpdate = true;
-    posNight.needsUpdate = true;
-    g.arcDay.geometry.setDrawRange(0, nDay);
-    g.arcNight.geometry.setDrawRange(0, nNight);
 
-    // ---- 月亮周日弧线：与 3D 场景同一模型（黄经 λ_sun+phase·360°，5° 白道）----
-    // 对当天北京 0~24 点逐小时采样，转成地面高度角/方位角
-    const dayStart = Math.floor((STATE.simTime + 8 * 3600000) / 86400000) * 86400000 - 8 * 36000000;
-    const eps = obliquityDeg(STATE.simTime) * Math.PI / 180;
-    const posMoon = g.moonArc.geometry.attributes.position;
-    let nMoon = 0;
+        // Sample the Moon on the same Beijing calendar day as the time readout.
+        const posMoon = g.moonArc.geometry.attributes.position;
+        let nMoon = 0;
 
-    for (let i = 0; i < n; i++) {
-        const t = dayStart + (i / (n - 1)) * 24 * 3600000;
-        const ma = moonAltAz(t, lat, lonOffsetDeg, eps);
-        posMoon.setXYZ(nMoon++,
-            Math.cos(ma.alt) * Math.sin(ma.az) * R,
-            Math.sin(ma.alt) * R,
-            -Math.cos(ma.alt) * Math.cos(ma.az) * R);
+        for (let i = 0; i < n; i++) {
+            const t = dayStart + (i / (n - 1)) * 24 * 3600000;
+            const ma = moonAltAz(t, lat, lonOffsetDeg, eps);
+            posMoon.setXYZ(nMoon++,
+                Math.cos(ma.alt) * Math.sin(ma.az) * R,
+                Math.sin(ma.alt) * R,
+                -Math.cos(ma.alt) * Math.cos(ma.az) * R);
+        }
+        posMoon.needsUpdate = true;
+        g.moonArc.geometry.setDrawRange(0, nMoon);
+        g.moonArc.computeLineDistances();
+        g.moonArc.geometry.computeBoundingSphere();
+
     }
-    posMoon.needsUpdate = true;
-    g.moonArc.geometry.setDrawRange(0, nMoon);
 
     // 月球网格放到月弧公式方向（月相纹理不变，视觉与弧线完全重合）
     const maNow = moonAltAz(STATE.simTime, lat, lonOffsetDeg, eps);
@@ -261,8 +268,11 @@ function updateGroundArc() {
     const sunDirW = _tmpVec.set(
         Math.cos(alt) * Math.sin(az),
         Math.sin(alt),
-        -Math.cos(alt) * Math.cos(az)).applyQuaternion(q);
+        -Math.cos(alt) * Math.cos(az));
+    g.sky.material.uniforms.localSun.value.copy(sunDirW);
+    sunDirW.applyQuaternion(q);
     STATE.sun.position.copy(cityW).addScaledVector(sunDirW, 190);
+    STATE.sunLight.position.copy(STATE.sun.position);
 }
 
 // ======== 主循环 ========
@@ -283,12 +293,6 @@ export function animate() {
         if (STATE.frameCount % 3 === 0) {
             updateInfoPanel();
         }
-    }
-
-    // 太阳脉动
-    if (STATE.sun) {
-        const scale = 1 + Math.sin(Date.now() * 0.001) * 0.02;
-        STATE.sun.scale.setScalar(scale);
     }
 
     // 相机跟随
