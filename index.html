@@ -5,18 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="description" content="切换地球、公转与地面视角，比较地轴倾斜、节气、直射纬度和各地昼长。可分享指定地点和日期的观测状态。">
     <title>地球与四季 · 视差手记 Parallax</title>
     <link rel="icon" type="image/png" href="./journal/mark.png">
     <meta name="theme-color" content="#141614">
     <link rel="stylesheet" href="/home-orbit/type/han-v1.css">
   <link rel="stylesheet" href="./journal/parallax.css?v=han-1">
-    <link rel="stylesheet" href="./journal/observatory.css?v=globe2">
+    <link rel="stylesheet" href="./journal/observatory.css?v=observations-1">
 </head>
 <body>
     <header class="px-mast">
         <a class="px-brand" href="https://zorrozou.online/" aria-label="视差手记 · Parallax 首页"><em lang="en">Parallax</em><small>视差手记</small></a>
         <h1>地球与四季</h1>
-        <a class="px-index" href="https://zorrozou.online/#experiments">实验室 ↗</a>
+        <a class="px-index" href="https://zorrozou.online/demos/">实验目录 ↗</a>
     </header>
     <div class="toolbar">
         <div class="toolbar-row view-switch" role="group" aria-label="观测视角">
@@ -25,16 +26,18 @@
             <button type="button" id="ground-btn" data-view="ground" class="toolbar-btn" aria-pressed="false">地面视角</button>
         </div>
         <div class="toolbar-row">
-            <button id="adjust-btn" class="toolbar-btn">调整时间</button>
+            <button id="adjust-btn" class="toolbar-btn" aria-controls="time-adjust" aria-expanded="false">调整时间</button>
             <button id="reset-btn" class="toolbar-btn">当前时间</button>
             <button id="screenshot-btn" class="toolbar-btn">截图</button>
+            <button id="share-btn" class="toolbar-btn">分享</button>
         </div>
+        <p id="share-message" class="panel-msg" role="status" hidden></p>
         <div class="toolbar-row">
             <button id="tilt-btn" aria-pressed="true" class="toolbar-btn">地轴倾斜</button>
             <button id="terminator-btn" aria-pressed="true" class="toolbar-btn">晨昏线开</button>
             <button id="city-btn" class="toolbar-btn">自定义城市</button>
         </div>
-        <div id="time-adjust" class="side-panel">
+        <form id="time-adjust" class="side-panel" novalidate>
             <div class="time-row">
                 <label for="year-input">年</label><input type="number" id="year-input" min="2000" max="2100">
                 <label for="month-input">月</label><input type="number" id="month-input" min="1" max="12">
@@ -45,8 +48,9 @@
                 <label for="minute-input">分</label><input type="number" id="minute-input" min="0" max="59">
                 <label for="second-input">秒</label><input type="number" id="second-input" min="0" max="59">
             </div>
-            <button id="apply-time" class="panel-btn">应用时间（北京时间）</button>
-        </div>
+            <div id="time-error" role="alert" hidden></div>
+            <button id="apply-time" type="submit" class="panel-btn">应用时间（北京时间）</button>
+        </form>
         <div id="city-add" class="side-panel">
             <div class="time-row">
                 <label for="city-name-input">名称</label><input type="text" id="city-name-input" maxlength="10" placeholder="如：哈尔滨">
@@ -70,8 +74,33 @@
         <div class="view-key arc-key" data-key="ground" hidden>
             <span>当日日弧</span><span>夏至</span><span>冬至</span><span>月球</span>
         </div>
+        <details class="experiment-links">
+            <summary>其他实验</summary>
+            <a href="https://zorrozou.online/solar-system/">太阳系观测台</a>
+            <a href="https://zorrozou.online/chemical-bleaching/">化学漂白</a>
+        </details>
     </div>
 
+    <section id="flat-observation" hidden aria-labelledby="flat-heading">
+        <h2 id="flat-heading">四季观测图</h2>
+        <p id="flat-message" role="status">当前浏览器未能启动 3D。仍可阅读太阳直射点和昼长的示意。</p>
+        <figure class="latitude-chart">
+            <div class="latitude-band" aria-hidden="true">
+                <i id="flat-sun-point"></i>
+                <span>23.44°S</span><span>赤道</span><span>23.44°N</span>
+            </div>
+            <figcaption id="flat-caption">太阳直射点在南北回归线之间移动。</figcaption>
+        </figure>
+        <dl class="season-notes">
+            <dt>春分与秋分</dt><dd>太阳直射赤道附近，全球大部分地区昼夜接近等长。</dd>
+            <dt>北半球夏至</dt><dd>太阳直射北回归线附近，北半球白天更长，南半球则更短。</dd>
+            <dt>北半球冬至</dt><dd>太阳直射南回归线附近，北半球白天更短，南半球则更长。</dd>
+        </dl>
+        <nav aria-label="其他实验">
+            <a href="https://zorrozou.online/solar-system/">太阳系观测台</a>
+            <a href="https://zorrozou.online/chemical-bleaching/">化学漂白</a>
+        </nav>
+    </section>
     <details id="info-panel" class="readout almanac">
         <summary>四季观测</summary>
         <div class="stat"><span class="stat-label">当前视角</span><span class="stat-value" id="view-mode">太阳视角</span></div>
@@ -86,7 +115,8 @@
         <div class="stat"><span class="stat-label">月相</span><span class="stat-value" id="moon-phase">新月</span></div>
         <div class="stat"><span class="stat-label">天象提示</span><span class="stat-value" id="eclipse-hint">--</span></div>
         <span id="city-name-label" style="display:none">北京</span>
-        </details>
+        <p class="data-source">数据由演示模型估算，日出、日落时刻按北京时间显示。</p>
+    </details>
     <div id="term-card" class="readout">
         <div id="term-card-head">
             <span id="term-card-name">春分</span>
@@ -99,7 +129,7 @@
     </div>
 
     <div id="canvas-container"></div>
-    <div class="loading" id="loading">加载中...</div>
+    <div class="loading" id="loading" role="status">加载中...</div>
 
     <div class="hint">拖动旋转 · 滚轮或双指缩放</div>
 
@@ -117,14 +147,14 @@
     {
         "imports": {
             "three": "/earth-sun-seasons/lib/three.module.js",
-            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=globe2",
-            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=globe2",
+            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=observations-1",
+            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=observations-1",
             "/earth-sun-seasons/js/materials.js": "/earth-sun-seasons/js/materials.js?v=globe2",
-            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=globe2",
+            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=observations-1",
             "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=globe2"
         }
     }
     </script>
-    <script type="module" src="/earth-sun-seasons/js/main.js?v=globe2"></script>
+    <script type="module" src="/earth-sun-seasons/js/main.js?v=observations-1"></script>
 </body>
 </html>

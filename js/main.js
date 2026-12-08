@@ -3,21 +3,36 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../lib/OrbitControls.module.js';
 import { STATE } from './state.js';
-import { updateTimeDisplay } from './astronomy.js';
-import { createSun, createOrbit, createEarth, createMoon, createSolarTermLabels, createGroundView } from './bodies.js';
+import { calculateOrbitAngle, calculateSunLatitude, formatBeijing, updateInfoPanel, updateTimeDisplay } from './astronomy.js';
+import { createSun, createOrbit, createEarth, createMoon, createSolarTermLabels, createGroundView, upgradeMaps } from './bodies.js';
 import { updateEarthPosition, animate } from './animate.js';
 import { initUI, applyUrlParams, setViewMode, frameSunOverview } from './ui.js';
 
 function main() {
+    const urlView = applyUrlParams();
     try {
         // 时间显示先刷一遍
         updateTimeDisplay();
 
-        // ---- 纹理加载管理器：全部贴图就绪前保持"加载中"提示 ----
+        // 高分辨率贴图不参与首屏就绪，只在相关视角中加载。
         const manager = new THREE.LoadingManager();
         const loading = document.getElementById('loading');
+        let previewsReady = false;
+        let detailScheduled = false;
+        function scheduleDetails() {
+            if (!previewsReady || detailScheduled) return;
+            detailScheduled = true;
+            const upgrade = () => {
+                detailScheduled = false;
+                if (!document.documentElement.classList.contains('flat-mode')) upgradeMaps(STATE.currentViewMode);
+            };
+            if ('requestIdleCallback' in window) window.requestIdleCallback(upgrade, { timeout: 1800 });
+            else setTimeout(upgrade, 350);
+        }
         manager.onLoad = function () {
             if (loading) loading.style.display = 'none';
+            previewsReady = true;
+            scheduleDetails();
         };
         manager.onError = function (url) {
             console.warn('资源加载失败:', url);
@@ -41,6 +56,8 @@ function main() {
         STATE.renderer.setSize(window.innerWidth, window.innerHeight);
         STATE.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         document.getElementById('canvas-container').appendChild(STATE.renderer.domElement);
+        STATE.renderer.domElement.addEventListener('webglcontextlost', showFlatObservation, { once: true });
+        window.addEventListener('seasons:view', scheduleDetails);
 
         // ---- 控制器 ----
         STATE.controls = new OrbitControls(STATE.camera, STATE.renderer.domElement);
@@ -85,9 +102,6 @@ function main() {
         createSolarTermLabels();
         createGroundView();
 
-        // ---- URL 分享参数（先解析时间/速率，视角等场景就绪后应用）----
-        const urlView = applyUrlParams();
-
         // ---- 初始化地球位置 ----
         updateEarthPosition();
 
@@ -103,13 +117,26 @@ function main() {
         // 调试钩子（控制台可用 window.__ess.STATE 检查运行状态）
         window.__ess = { STATE };
     } catch (e) {
-        const loading = document.getElementById('loading');
-        if (loading) {
-            loading.textContent = '错误: ' + e.message;
-            loading.style.color = '#ff6b6b';
-        }
         console.error(e);
+        showFlatObservation();
     }
+}
+
+function showFlatObservation() {
+    STATE.paused = true;
+    document.documentElement.classList.add('flat-mode');
+    document.getElementById('loading').hidden = true;
+    document.getElementById('flat-observation').hidden = false;
+    document.getElementById('info-panel').open = true;
+    document.getElementById('view-mode').textContent = '二维示意';
+    const date = formatBeijing(STATE.simTime);
+    const latitude = calculateSunLatitude(calculateOrbitAngle(STATE.simTime), STATE.simTime);
+    document.getElementById('flat-sun-point').style.setProperty('--sun-position', (50 + latitude / 23.44 * 50) + '%');
+    const direction = latitude < 0 ? '南纬' : latitude > 0 ? '北纬' : '赤道';
+    const coordinate = latitude === 0 ? direction : direction + Math.abs(latitude).toFixed(2) + '°';
+    document.getElementById('flat-caption').textContent = date.date + ' ' + date.time
+        + '（北京时间），太阳直射' + coordinate + '。';
+    updateInfoPanel();
 }
 
 main();

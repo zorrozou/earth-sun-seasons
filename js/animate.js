@@ -277,6 +277,7 @@ function updateGroundArc() {
 
 // ======== 主循环 ========
 export function animate() {
+    if (STATE.renderer.getContext().isContextLost()) return;
     requestAnimationFrame(animate);
 
     // 时间流逝

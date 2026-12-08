@@ -25,17 +25,38 @@ function latLonToVec3(latDeg, lonDeg, r) {
 }
 export { latLonToVec3 };
 
-function loadMap(name, colorSpace = THREE.NoColorSpace) {
-    const tex = STATE.texLoader.load('/earth-sun-seasons/textures/' + name);
+const detailMaps = [];
+const texturePath = '/earth-sun-seasons/textures/';
+
+function loadMap(name, colorSpace = THREE.NoColorSpace, detail = null) {
+    const tex = STATE.texLoader.load(texturePath + name);
     tex.colorSpace = colorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.anisotropy = Math.min(4, STATE.renderer.capabilities.getMaxAnisotropy());
+    if (detail) detailMaps.push({ ...detail, texture: tex, requested: false });
     return tex;
+}
+
+export function upgradeMaps(view) {
+    if (navigator.connection?.saveData) return;
+    const images = new THREE.ImageLoader();
+    for (const map of detailMaps) {
+        if (map.requested || !map.views.includes(view)) continue;
+        map.requested = true;
+        images.load(texturePath + map.name, image => {
+            map.texture.dispose();
+            map.texture.image = image;
+            map.texture.needsUpdate = true;
+        }, undefined, () => {
+            map.requested = false;
+        });
+    }
 }
 
 export function createSun() {
     STATE.sun = new THREE.Mesh(new THREE.SphereGeometry(8, 80, 48),
-        createPhotosphere(loadMap('photosphere.webp')));
+        createPhotosphere(loadMap('preview/photosphere.webp', THREE.NoColorSpace,
+            { name: 'photosphere.webp', views: ['sun', 'ground'] })));
     STATE.scene.add(STATE.sun);
     // An optically thin corona. The photosphere itself occludes the billboard.
     const canvas = document.createElement('canvas');
@@ -93,10 +114,14 @@ export function createEarth() {
 
     const res = STATE.renderer.capabilities.maxTextureSize >= 8192 && window.innerWidth > 760 ? '8k' : '4k';
     const earthGeo = new THREE.SphereGeometry(EARTH_RADIUS, 112, 72);
+    const earthViews = ['earth'];
     const mats = createEarthMaterials(
-        loadMap('Earth_day_' + res + '.jpg', THREE.SRGBColorSpace),
-        loadMap('Earth_lights_' + res + '.jpg', THREE.SRGBColorSpace),
-        loadMap('cloud-cover.webp'), loadMap('earth-relief.png')
+        loadMap('preview/Earth_day.jpg', THREE.SRGBColorSpace,
+            { name: 'Earth_day_' + res + '.jpg', views: earthViews }),
+        loadMap('preview/Earth_lights.jpg', THREE.SRGBColorSpace,
+            { name: 'Earth_lights_' + res + '.jpg', views: earthViews }),
+        loadMap('preview/cloud-cover.webp', THREE.NoColorSpace, { name: 'cloud-cover.webp', views: earthViews }),
+        loadMap('preview/earth-relief.png', THREE.NoColorSpace, { name: 'earth-relief.png', views: earthViews })
     );
     STATE.earth = new THREE.Mesh(earthGeo, mats.surface);
     STATE.earthGroup.add(STATE.earth);
@@ -138,7 +163,7 @@ export function createEarth() {
         new THREE.MeshBasicMaterial({color: 0xffdc8e, depthWrite: false, side: THREE.DoubleSide}));
     STATE.guides.add(STATE.subsolar);
     // 地轴倾斜
-    STATE.earthGroup.rotation.x = AXIAL_TILT_RAD;
+    STATE.earthGroup.rotation.x = STATE.axialTiltOn ? AXIAL_TILT_RAD : 0;
     STATE.scene.add(STATE.earthGroup);
 }
 
@@ -200,7 +225,10 @@ export function moonOffset(angleRad, radius) {
 export function createMoon() {
     const moonGeo = new THREE.SphereGeometry(4, 96, 56);
     const moonMat = new THREE.MeshStandardMaterial({
-        map: loadMap('lro-albedo.webp', THREE.SRGBColorSpace), normalMap: loadMap('lola-normals.webp'),
+        map: loadMap('preview/lro-albedo.webp', THREE.SRGBColorSpace,
+            { name: 'lro-albedo.webp', views: ['earth', 'ground'] }),
+        normalMap: loadMap('preview/lola-normals.webp', THREE.NoColorSpace,
+            { name: 'lola-normals.webp', views: ['earth', 'ground'] }),
         displacementMap: loadMap('lola-height.webp'), displacementScale: 4 * 22000 / 1737400,
         displacementBias: -4 * 11000 / 1737400,
         normalScale: new THREE.Vector2(1.3, 1.3), roughness: 1, metalness: 0, color: 0xd7d6d3,

@@ -100,25 +100,51 @@ function setViewMode(mode, share = true) {
         STATE.controls.enablePan = false; // 地面视角禁用平移，防止漂离地面点
         if (viewEl) viewEl.textContent = '地面视角(' + STATE.infoCity.name + ')';
     }
+    window.dispatchEvent(new Event('seasons:view'));
     if (share) updateShareUrl();
 }
 
-// ======== 分享链接（?t=时间戳&v=视角&s=速率档）========
+// ======== 分享链接 ========
 function updateShareUrl() {
-    const p = '?t=' + Math.round(STATE.simTime)
-            + '&v=' + STATE.currentViewMode
-            + '&s=' + STATE.currentSpeedIndex;
-    try { history.replaceState(null, '', p); } catch (e) { /* file:// 等场景忽略 */ }
+    const params = new URLSearchParams({
+        t: String(Math.round(STATE.simTime)),
+        v: STATE.currentViewMode,
+        s: String(STATE.currentSpeedIndex),
+    });
+    if (!STATE.axialTiltOn) params.set('tilt', '0');
+    if (STATE.paused) params.set('paused', '1');
+    if (!STATE.showTerminator) params.set('terminator', '0');
+    if (STATE.infoCity !== CITIES[0]) {
+        params.set('city', STATE.infoCity.name);
+        params.set('lat', STATE.infoCity.lat);
+        params.set('lon', STATE.infoCity.lon);
+    }
+    try { history.replaceState(null, '', '?' + params); } catch (e) { /* file:// 等场景忽略 */ }
 }
 
-// 供 main.js 调用：解析 URL 参数
 export function applyUrlParams() {
-    const q = new URLSearchParams(location.search);
-    const t = parseInt(q.get('t'));
-    if (t && t > 946684800000 && t < 4102444800000) STATE.simTime = t; // 2000~2100
-    const s = parseInt(q.get('s'));
-    if (!isNaN(s)) STATE.currentSpeedIndex = Math.max(0, Math.min(SPEED_LEVELS.length - 1, s));
-    return q.get('v'); // 由调用方在场景就绪后 setViewMode
+    const params = new URLSearchParams(location.search);
+    const time = Number(params.get('t'));
+    if (Number.isInteger(time) && time >= Date.UTC(2000, 0, 1, -8) && time < Date.UTC(2101, 0, 1, -8)) {
+        STATE.simTime = time;
+    }
+    const speed = Number(params.get('s'));
+    if (Number.isInteger(speed)) STATE.currentSpeedIndex = Math.max(0, Math.min(SPEED_LEVELS.length - 1, speed));
+    STATE.axialTiltOn = params.get('tilt') !== '0';
+    STATE.paused = params.get('paused') === '1';
+    STATE.showTerminator = params.get('terminator') !== '0';
+    const name = params.get('city')?.trim().slice(0, 10);
+    const latitude = params.get('lat')?.trim();
+    const longitude = params.get('lon')?.trim();
+    if (name && latitude && longitude) {
+        const lat = Number(latitude);
+        const lon = Number(longitude);
+        if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+            STATE.infoCity = CITIES.find(city => city.name === name && city.lat === lat && city.lon === lon)
+                || { name, lat, lon, color: 0x66ff66, shared: true };
+        }
+    }
+    return params.get('v');
 }
 
 // ======== 截图 ========
@@ -207,8 +233,7 @@ function addCustomCity() {
     CITIES.push(city);
     addCityMarker(city);
     saveCustomCities();
-    STATE.infoCity = city; // 立刻展示该城市数据
-    updateInfoPanel();
+    selectCity(city);
     if (msg) { msg.textContent = '已添加：' + name + '（点击标记可查看数据）'; msg.style.color = '#90EE90'; }
     nameEl.value = ''; latEl.value = ''; lonEl.value = '';
 }
@@ -224,11 +249,17 @@ function clearCustomCities() {
     for (let i = CITIES.length - 1; i >= 0; i--) {
         if (CITIES[i].custom) CITIES.splice(i, 1);
     }
-    if (STATE.infoCity.custom) STATE.infoCity = CITIES[0];
     saveCustomCities();
-    updateInfoPanel();
+    if (STATE.infoCity.custom) selectCity(CITIES[0]);
     const msg = document.getElementById('city-add-msg');
     if (msg) { msg.textContent = '已清除全部自定义城市'; msg.style.color = 'rgba(255,255,255,0.6)'; }
+}
+
+function selectCity(city) {
+    STATE.infoCity = city;
+    updateInfoPanel();
+    if (STATE.currentViewMode === 'ground') setViewMode('ground', false);
+    updateShareUrl();
 }
 
 // ======== 初始化 UI ========
@@ -254,35 +285,44 @@ export function initUI() {
     // ---- 暂停/继续 ----
     function togglePause() {
         STATE.paused = !STATE.paused;
-        if (pb) pb.textContent = STATE.paused ? '▶ 继续' : '⏸ 暂停';
+        updatePauseButton();
         STATE.lastRealTime = Date.now();
+        updateShareUrl();
     }
     const pb = document.getElementById('pause-btn');
-    if (pb) pb.addEventListener('click', togglePause);
+    const updatePauseButton = () => { pb.textContent = STATE.paused ? '▶ 继续' : '⏸ 暂停'; };
+    pb.addEventListener('click', togglePause);
+    updatePauseButton();
 
     // ---- 地轴倾角开关（四季成因对照实验）----
     const tiltBtn = document.getElementById('tilt-btn');
-    if (tiltBtn) {
-        tiltBtn.addEventListener('click', function () {
-            STATE.axialTiltOn = !STATE.axialTiltOn;
-            STATE.earthGroup.rotation.x = STATE.axialTiltOn ? AXIAL_TILT_RAD : 0;
-            tiltBtn.textContent = STATE.axialTiltOn ? '地轴倾斜' : '地轴直立';
-            tiltBtn.setAttribute('aria-pressed', String(STATE.axialTiltOn));
-            updateEarthPosition();
-            updateInfoPanel();
-        });
-    }
+    const updateTiltButton = () => {
+        tiltBtn.textContent = STATE.axialTiltOn ? '地轴倾斜' : '地轴直立';
+        tiltBtn.setAttribute('aria-pressed', String(STATE.axialTiltOn));
+    };
+    tiltBtn.addEventListener('click', () => {
+        STATE.axialTiltOn = !STATE.axialTiltOn;
+        STATE.earthGroup.rotation.x = STATE.axialTiltOn ? AXIAL_TILT_RAD : 0;
+        updateTiltButton();
+        updateEarthPosition();
+        updateInfoPanel();
+        updateShareUrl();
+    });
+    updateTiltButton();
 
     // ---- 晨昏线开关 ----
     const termBtn = document.getElementById('terminator-btn');
-    if (termBtn) {
-        termBtn.addEventListener('click', function () {
-            STATE.showTerminator = !STATE.showTerminator;
-            termBtn.textContent = STATE.showTerminator ? '晨昏线开' : '晨昏线关';
-            termBtn.setAttribute('aria-pressed', String(STATE.showTerminator));
-            updateEarthPosition();
-        });
-    }
+    const updateTerminatorButton = () => {
+        termBtn.textContent = STATE.showTerminator ? '晨昏线开' : '晨昏线关';
+        termBtn.setAttribute('aria-pressed', String(STATE.showTerminator));
+    };
+    termBtn.addEventListener('click', () => {
+        STATE.showTerminator = !STATE.showTerminator;
+        updateTerminatorButton();
+        updateEarthPosition();
+        updateShareUrl();
+    });
+    updateTerminatorButton();
 
     document.querySelectorAll('[data-view]').forEach(button => {
         button.addEventListener('click', () => setViewMode(button.dataset.view));
@@ -292,46 +332,55 @@ export function initUI() {
     const shotBtn = document.getElementById('screenshot-btn');
     if (shotBtn) shotBtn.addEventListener('click', takeScreenshot);
 
+    const shareMessage = document.getElementById('share-message');
+    document.getElementById('share-btn').addEventListener('click', async () => {
+        updateShareUrl();
+        shareMessage.hidden = false;
+        try {
+            await navigator.clipboard.writeText(location.href);
+            shareMessage.textContent = '已复制观测链接';
+        } catch {
+            shareMessage.textContent = '请复制地址栏中的观测链接。';
+        }
+    });
+
     // ---- 调整时间 ----
     const adjustBtn = document.getElementById('adjust-btn');
     const timeAdjust = document.getElementById('time-adjust');
-
-    if (adjustBtn && timeAdjust) {
-        adjustBtn.addEventListener('click', function () {
-            timeAdjust.classList.toggle('show');
-            if (timeAdjust.classList.contains('show')) {
-                const f = formatBeijing(STATE.simTime);
-                const ymd = f.date.split('-');
-                const hms = f.time.split(':');
-                document.getElementById('year-input').value = ymd[0];
-                document.getElementById('month-input').value = parseInt(ymd[1]);
-                document.getElementById('day-input').value = parseInt(ymd[2]);
-                document.getElementById('hour-input').value = parseInt(hms[0]);
-                document.getElementById('minute-input').value = parseInt(hms[1]);
-                document.getElementById('second-input').value = parseInt(hms[2]);
-            }
-        });
+    const timeError = document.getElementById('time-error');
+    const timeFields = Array.from(timeAdjust.querySelectorAll('input'));
+    function toggleTime(open) {
+        timeAdjust.classList.toggle('show', open);
+        adjustBtn.setAttribute('aria-expanded', String(open));
+        if (open) {
+            const display = formatBeijing(STATE.simTime);
+            const values = [...display.date.split('-'), ...display.time.split(':')];
+            timeFields.forEach((field, index) => { field.value = Number(values[index]); });
+            timeError.hidden = true;
+            timeError.textContent = '';
+        }
     }
-
-    const applyBtn = document.getElementById('apply-time');
-    if (applyBtn) {
-        applyBtn.addEventListener('click', function () {
-            // 输入一律按北京时间（UTC+8）解释，与面板显示一致
-            const year = parseInt(document.getElementById('year-input').value);
-            const month = parseInt(document.getElementById('month-input').value) - 1;
-            const day = parseInt(document.getElementById('day-input').value);
-            const hour = parseInt(document.getElementById('hour-input').value);
-            const minute = parseInt(document.getElementById('minute-input').value);
-            const second = parseInt(document.getElementById('second-input').value);
-            STATE.simTime = Date.UTC(year, month, day, hour - 8, minute, second);
-            STATE.lastRealTime = Date.now();
-            updateEarthPosition();
-            updateTimeDisplay();
-            updateInfoPanel();
-            updateShareUrl();
-            timeAdjust.classList.remove('show');
-        });
-    }
+    adjustBtn.addEventListener('click', () => toggleTime(!timeAdjust.classList.contains('show')));
+    timeAdjust.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const invalidField = timeFields.find(field => !Number.isInteger(field.valueAsNumber) || !field.validity.valid);
+        const [year, month, day, hour, minute, second] = timeFields.map(field => field.valueAsNumber);
+        const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        if (invalidField || day > daysInMonth) {
+            timeError.hidden = false;
+            timeError.textContent = invalidField ? '请填写六项时间字段，并使用范围内的整数。' : '这个月没有所选日期。';
+            (invalidField || timeFields[2]).focus();
+            return;
+        }
+        STATE.simTime = Date.UTC(year, month - 1, day, hour - 8, minute, second);
+        STATE.lastRealTime = Date.now();
+        updateEarthPosition();
+        updateTimeDisplay();
+        updateInfoPanel();
+        updateShareUrl();
+        toggleTime(false);
+        adjustBtn.focus();
+    });
 
     // ---- 重置按钮 ----
     const resetBtn = document.getElementById('reset-btn');
@@ -389,7 +438,7 @@ export function initUI() {
             updateShareUrl();
         }
         if (e.code === 'Escape') {
-            if (timeAdjust) timeAdjust.classList.remove('show');
+            toggleTime(false);
             if (cityPanel) cityPanel.classList.remove('show');
             hideTermCard();
             if (STATE.currentViewMode !== 'sun') setViewMode('sun');
@@ -442,9 +491,7 @@ export function initUI() {
         if (cityHits.length && (!globeHit || cityHits[0].distance < globeHit.distance)) {
             const city = cityHits[0].object.userData.city;
             if (city) {
-                STATE.infoCity = city;
-                updateInfoPanel();
-                if (STATE.currentViewMode === 'ground') setViewMode('ground'); // 重新定位地面视角
+                selectCity(city);
                 return;
             }
         }
@@ -477,6 +524,12 @@ export function initUI() {
 
     // 载入自定义城市
     loadCustomCities();
+    if (STATE.infoCity.shared) {
+        const shared = STATE.infoCity;
+        const local = CITIES.find(city => city.name === shared.name && city.lat === shared.lat && city.lon === shared.lon);
+        if (local) STATE.infoCity = local;
+        else addCityMarker(shared);
+    }
 
     // 初始显示
     updateTimeDisplay();
