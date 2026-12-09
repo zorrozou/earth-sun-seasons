@@ -13,9 +13,9 @@ const CUSTOM_CITIES_KEY = 'ess-custom-cities-v1';
 
 // ======== 视角切换 ========
 export function frameSunOverview() {
-    // Preserve the whole orbit on narrow displays, where the horizontal FOV is smaller.
+    // Preserve the whole orbit and solar term labels on narrow displays, where horizontal FOV is smaller.
     const scale = 1 / Math.min(1, STATE.camera.aspect);
-    STATE.camera.position.set(250, 150, 250).multiplyScalar(scale);
+    STATE.camera.position.set(390, 285, 390).multiplyScalar(scale);
 }
 
 function setViewMode(mode, share = true) {
@@ -37,15 +37,16 @@ function setViewMode(mode, share = true) {
         key.hidden = key.dataset.key !== mode;
     });
 
-    // A wide field keeps the horizon and the noon sun in one frame.
-    STATE.camera.fov = (mode === 'ground') ? 96 : 60;
+    // A wide field keeps the horizon and the noon sun in one frame; Earth view uses a calmer 52° lens.
+    STATE.camera.fov = (mode === 'ground') ? 96 : (mode === 'earth' ? 52 : 55);
     STATE.camera.updateProjectionMatrix();
 
-    // 离开地面视角时隐藏地面组，并恢复月球到正常轨道位置（地面模式会将其拉远）
+    // 离开地面视角时隐藏地面组，并恢复太阳/月球比例与位置（地面模式会将其移出并缩放）
     if (STATE.ground) STATE.ground.group.visible = (mode === 'ground');
     STATE.groundMode = (mode === 'ground');
     if (mode !== 'ground') {
         if (STATE.moon?.material?.emissive) STATE.moon.material.emissive.setRGB(0, 0, 0);
+        if (STATE.sun) STATE.sun.scale.setScalar(1);
         updateEarthPosition();
         STATE.controls.enablePan = true;
         STATE.sunLight.position.set(0, 0, 0);
@@ -55,17 +56,25 @@ function setViewMode(mode, share = true) {
     if (mode === 'sun') {
         frameSunOverview();
         STATE.controls.target.set(0, 0, 0);
+        STATE.controls.minDistance = 48;
+        STATE.controls.maxDistance = 1250 / Math.min(1, STATE.camera.aspect);
         if (viewEl) viewEl.textContent = '公转全景';
     } else if (mode === 'earth') {
         const earthPos = STATE.earthGroup.position.clone();
         const offset = STATE.earth.material.uniforms.sunDirection.value.clone();
         offset.applyAxisAngle(STATE.camera.up, 0.96);
-        offset.y += 0.32;
-        const framing = 53 / Math.min(1, STATE.camera.aspect * 1.47);
+        offset.y += 0.30;
+        // Keep the camera comfortably outside the lunar orbit while framing Earth clearly.
+        const framing = 76 / Math.min(1, STATE.camera.aspect * 1.45);
         STATE.camera.position.copy(earthPos).add(offset.setLength(framing));
         STATE.controls.target.copy(earthPos);
+        STATE.controls.minDistance = EARTH_RADIUS * 1.45;
+        STATE.controls.maxDistance = 320;
         if (viewEl) viewEl.textContent = '地球近景';
     } else if (mode === 'ground') {
+        if (STATE.sun) STATE.sun.scale.setScalar(0.35);
+        STATE.controls.minDistance = 0.5;
+        STATE.controls.maxDistance = 12;
         orientGroundView(STATE.infoCity);
         const g = STATE.ground.group;
         // 相机望向正午太阳所在方位：北半球看南，南半球看北，热带随直射点
@@ -561,8 +570,8 @@ export function initUI() {
         resizeTimer = setTimeout(function () {
             const oldAspect = STATE.camera.aspect;
             STATE.camera.aspect = window.innerWidth / window.innerHeight;
-            STATE.controls.maxDistance = 800 / Math.min(1, STATE.camera.aspect);
             if (STATE.currentViewMode === 'sun') {
+                STATE.controls.maxDistance = 1250 / Math.min(1, STATE.camera.aspect);
                 const factor = Math.min(1, oldAspect) / Math.min(1, STATE.camera.aspect);
                 STATE.camera.position.sub(STATE.controls.target).multiplyScalar(factor).add(STATE.controls.target);
             }

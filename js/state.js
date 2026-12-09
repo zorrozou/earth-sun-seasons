@@ -1,8 +1,10 @@
 // 共享运行时状态 + 天文常量
 
-export const ORBIT_RADIUS = 200;
-export const MOON_ORBIT_RADIUS = 25;
+export const ORBIT_RADIUS = 300;
+export const SUN_RADIUS = 18;
+export const MOON_ORBIT_RADIUS = 60;
 export const EARTH_RADIUS = 15;
+export const MOON_RADIUS = 3.6;
 export const AXIAL_TILT_DEG = 23.5;
 export const AXIAL_TILT_RAD = 23.5 * Math.PI / 180;
 

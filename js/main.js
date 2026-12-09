@@ -48,7 +48,7 @@ function main() {
         STATE.scene.background = new THREE.Color(0x050a10);
 
         // ---- 相机 ----
-        STATE.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
+        STATE.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 9000);
         frameSunOverview();
 
         // ---- 渲染器 ----
@@ -80,7 +80,7 @@ function main() {
         const sPos = [];
         const sColors = [];
         for (let i = 0; i < 6000; i++) {
-            const sr = 2000 + Math.random() * 3000;
+            const sr = 3600 + Math.random() * 3400;
             const st = Math.random() * Math.PI * 2;
             const sp = Math.acos(2 * Math.random() - 1);
             sPos.push(sr * Math.sin(sp) * Math.cos(st), sr * Math.sin(sp) * Math.sin(st), sr * Math.cos(sp));

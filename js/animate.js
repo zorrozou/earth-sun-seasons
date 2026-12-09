@@ -8,7 +8,7 @@ import {
 import {
     calculateOrbitAngle, calculateMoonPhase, calculateSunLatitude,
     solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg, equationOfTime,
-    solarHourAngleRad, updateTimeDisplay, updateInfoPanel,
+    solarHourAngleRad, getCurrentSolarTerm, updateTimeDisplay, updateInfoPanel,
 } from './astronomy.js';
 import { moonOffset, orbitRadiusAt } from './bodies.js';
 
@@ -112,6 +112,17 @@ export function updateEarthPosition() {
         // 月球轨道线跟随地球（线本身已含白道倾角）
         if (STATE.moonOrbitLine) {
             STATE.moonOrbitLine.position.set(x, 0, z);
+        }
+    }
+
+    // 公转全景下高亮当前所处节气标签
+    if (STATE.solarTermSprites.length) {
+        const curTerm = getCurrentSolarTerm(orbitAngle * 180 / Math.PI);
+        for (const sp of STATE.solarTermSprites) {
+            const active = STATE.axialTiltOn && sp.userData.termName === curTerm;
+            sp.material.opacity = active ? 1 : sp.userData.baseOpacity * 0.85;
+            const mul = active ? 1.2 : 1;
+            sp.scale.set(sp.userData.sx * mul, sp.userData.sy * mul, 1);
         }
     }
 }

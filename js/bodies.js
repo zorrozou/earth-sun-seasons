@@ -5,8 +5,10 @@ import { createEarthMaterials, createPhotosphere, createSkyDome } from './materi
 import {
     STATE,
     ORBIT_RADIUS,
+    SUN_RADIUS,
     MOON_ORBIT_RADIUS,
     EARTH_RADIUS,
+    MOON_RADIUS,
     AXIAL_TILT_RAD,
     MOON_ORBIT_INCL_RAD,
     SOLAR_TERMS,
@@ -54,7 +56,7 @@ export function upgradeMaps(view) {
 }
 
 export function createSun() {
-    STATE.sun = new THREE.Mesh(new THREE.SphereGeometry(8, 80, 48),
+    STATE.sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_RADIUS, 80, 48),
         createPhotosphere(loadMap('preview/photosphere.webp', THREE.NoColorSpace,
             { name: 'photosphere.webp', views: ['sun', 'ground'] })));
     STATE.scene.add(STATE.sun);
@@ -75,7 +77,7 @@ export function createSun() {
     const corona = new THREE.Sprite(new THREE.SpriteMaterial({
         map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
     }));
-    corona.scale.set(48, 48, 1);
+    corona.scale.set(SUN_RADIUS * 4.4, SUN_RADIUS * 4.4, 1);
     corona.raycast = () => {};
     STATE.sun.add(corona);
 }
@@ -229,14 +231,14 @@ export function moonOffset(angleRad, radius) {
 }
 
 export function createMoon() {
-    const moonGeo = new THREE.SphereGeometry(4, 96, 56);
+    const moonGeo = new THREE.SphereGeometry(MOON_RADIUS, 96, 56);
     const moonMat = new THREE.MeshStandardMaterial({
         map: loadMap('preview/lro-albedo.webp', THREE.SRGBColorSpace,
             { name: 'lro-albedo.webp', views: ['earth', 'ground'] }),
         normalMap: loadMap('preview/lola-normals.webp', THREE.NoColorSpace,
             { name: 'lola-normals.webp', views: ['earth', 'ground'] }),
-        displacementMap: loadMap('lola-height.webp'), displacementScale: 4 * 22000 / 1737400,
-        displacementBias: -4 * 11000 / 1737400,
+        displacementMap: loadMap('lola-height.webp'), displacementScale: MOON_RADIUS * 22000 / 1737400,
+        displacementBias: -MOON_RADIUS * 11000 / 1737400,
         normalScale: new THREE.Vector2(1.3, 1.3), roughness: 1, metalness: 0, color: 0xd7d6d3,
     });
     STATE.moon = new THREE.Mesh(moonGeo, moonMat);
@@ -244,12 +246,12 @@ export function createMoon() {
 
     // 月球轨道线：与月球实际运行面一致（同一白道面，修复"脱轨"）
     const moPts = [];
-    for (let i = 0; i <= 64; i++) {
-        moPts.push(moonOffset((i / 64) * Math.PI * 2, MOON_ORBIT_RADIUS));
+    for (let i = 0; i <= 96; i++) {
+        moPts.push(moonOffset((i / 96) * Math.PI * 2, MOON_ORBIT_RADIUS));
     }
     STATE.moonOrbitLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(moPts),
-        new THREE.LineBasicMaterial({ color: 0x888888, transparent: true, opacity: 0.3 })
+        new THREE.LineBasicMaterial({ color: 0x9aa4a0, transparent: true, opacity: 0.34 })
     );
     STATE.scene.add(STATE.moonOrbitLine);
 }
@@ -262,25 +264,33 @@ export function createSolarTermLabels() {
         const isMain = mainTerms.indexOf(idx) !== -1;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        canvas.width = 256;
-        canvas.height = 64;
-        ctx.fillStyle = ['#b4dbb6', '#f2bc88', '#deb594', '#b6d9ee'][Math.floor(idx / 6)];
-        ctx.font = (isMain ? '500 38px serif' : '27px sans-serif');
+        canvas.width = 320;
+        canvas.height = 96;
+        ctx.font = (isMain ? '600 54px serif' : '500 38px sans-serif');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(term.name, 128, 32);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(5, 10, 16, 0.88)';
+        ctx.strokeText(term.name, 160, 48);
+        ctx.fillStyle = ['#b8e2bb', '#f6c38f', '#e8be98', '#bce0f6'][Math.floor(idx / 6)];
+        ctx.fillText(term.name, 160, 48);
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
-        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: isMain ? 1 : 0.78, depthWrite: false });
+        const baseOpacity = isMain ? 1 : 0.88;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: baseOpacity, depthWrite: false });
         const sprite = new THREE.Sprite(mat);
 
         const rad = term.angle * Math.PI / 180;
-        const x = Math.cos(rad) * (ORBIT_RADIUS + 35);
-        const z = -Math.sin(rad) * (ORBIT_RADIUS + 35);
-        sprite.position.set(x, isMain ? 10 : 6, z);
-        sprite.scale.set(isMain ? 35 : 22, isMain ? 12 : 8, 1);
-        sprite.userData = { angle: term.angle, termName: term.name, termIdx: idx };
+        const labelRadius = ORBIT_RADIUS + (isMain ? 76 : 68);
+        const x = Math.cos(rad) * labelRadius;
+        const z = -Math.sin(rad) * labelRadius;
+        const sx = isMain ? 62 : 42;
+        const sy = isMain ? 18.6 : 12.6;
+        sprite.position.set(x, isMain ? 12 : 7, z);
+        sprite.scale.set(sx, sy, 1);
+        sprite.userData = { angle: term.angle, termName: term.name, termIdx: idx, isMain, baseOpacity, sx, sy };
 
         STATE.scene.add(sprite);
         STATE.solarTermSprites.push(sprite);
