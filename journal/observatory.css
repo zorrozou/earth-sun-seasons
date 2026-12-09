@@ -13,13 +13,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .toolbar { position: fixed; z-index: 20; top: calc(var(--mast-height) + 15px); left: 16px; width: max-content; max-width: calc(100vw - 32px); max-height: calc(100dvh - var(--mast-height) - 103px); overflow: auto; overscroll-behavior: contain; padding: 12px; scrollbar-width: thin; }
 .toolbar-row { display: flex; gap: 5px; flex-wrap: wrap; }
 .toolbar-row + .toolbar-row { margin-top: 6px; }
-.toolbar-btn, .panel-btn, #apply-time, #pause-btn, .side-panel select {
+.toolbar-btn, .panel-btn, #apply-time, #pause-btn, .side-panel select, .toolbar-select {
   display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
   padding: 5px 10px; min-height: 33px; color: var(--journal-paper); border: 1px solid #5a5e52;
   background: #222720; border-radius: 3px; cursor: pointer; font: 13px/1.3 var(--journal-sans); white-space: nowrap;
 }
-.toolbar-btn:hover, #pause-btn:hover, .panel-btn:hover { background: #37392e; border-color: #ae9270; }
+.toolbar-btn:hover, #pause-btn:hover, .panel-btn:hover, .toolbar-select:hover { background: #37392e; border-color: #ae9270; }
 .toolbar-btn[aria-pressed=true] { border-color: #a98a65; color: #f2d8b5; }
+.toolbar-extra { margin-top: 6px; }
+.term-quick .term-btn { flex: 1 1 auto; padding: 4px 8px; min-height: 30px; font-size: 12px; color: #e5decb; }
+.city-row { align-items: center; }
+.inline-label { color: var(--journal-muted); font-size: 12px; white-space: nowrap; }
+.toolbar-select { flex: 1 1 115px; min-width: 110px; padding: 4px 8px; min-height: 32px; justify-content: flex-start; }
+.mobile-only { display: none; }
 #time-panel { padding: 10px 0 8px; }
 #sim-time { font: 500 21px/1.1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em; color: var(--journal-brass); }
 #sim-date, #zone, #season-info, #texture-status, .data-source, .panel-msg, .planet-desc { font: 12px/1.55 var(--journal-sans); color: var(--journal-muted); }
@@ -66,11 +72,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .planet-label.below-anchor::after { top: auto; bottom: 100%; }
 .planet-label:hover, .planet-label:focus-visible { color: white; background: #3a3b2c; }
 @media (max-width: 760px) {
-  .toolbar { top: calc(var(--mast-height) + 8px); left: 8px; padding: 7px; max-width: calc(100vw - 16px); }
+  .toolbar { top: calc(var(--mast-height) + 8px); left: 8px; padding: 7px 9px; max-width: calc(100vw - 16px); }
   .toolbar-row { gap: 4px; }
-  .toolbar-btn { min-height: 32px; padding: 4px 7px; font-size: 12px; }
-  #time-panel { padding: 6px 0; }
-  #sim-time { font-size: 18px; }
+  .toolbar-btn, .toolbar-select { min-height: 31px; padding: 4px 7px; font-size: 12px; }
+  .mobile-only { display: inline-flex; }
+  .toolbar:not(.expanded) .toolbar-extra,
+  .toolbar:not(.expanded) .experiment-links { display: none; }
+  .toolbar:not(.expanded) .view-switch { border-bottom: 0; padding-bottom: 0; }
+  .toolbar:not(.expanded) #time-panel { padding: 5px 0 2px; display: flex; align-items: baseline; gap: 8px; }
+  #time-panel { padding: 6px 0 4px; }
+  #sim-time { font-size: 17px; }
   .readout { inset: auto 8px 82px auto; max-width: calc(100vw - 16px); max-height: 32dvh; padding: 9px 12px; }
   .almanac summary { font-size: 16px; min-height: 25px; }
   #controls { bottom: max(8px, env(safe-area-inset-bottom)); gap: 8px; }
@@ -84,7 +95,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 
 .view-switch { border-bottom: 1px solid #494d43; padding-bottom: 6px; }
 .view-switch .toolbar-btn[aria-pressed="true"] { color: #e9f2e7; background: #354e48; border-color: #79978a; }
-.city-label { position: absolute; pointer-events: none; transform: translate(-50%, calc(-100% - 3px)); color: #f4eddb; font: 11px var(--journal-sans); white-space: nowrap; text-shadow: 0 1px 3px #101410, 0 0 6px #101410; }
+.city-label { position: absolute; pointer-events: auto; cursor: pointer; border: 0; background: transparent; padding: 2px 5px; border-radius: 2px; transform: translate(-50%, calc(-100% - 3px)); color: #f4eddb; font: 11px var(--journal-sans); white-space: nowrap; text-shadow: 0 1px 3px #101410, 0 0 6px #101410; }
+.city-label:hover { color: #ffffff; background: rgb(35 42 36 / 82%); }
+.city-label.active { color: #ffdc8e; font-weight: 600; background: rgb(25 32 28 / 78%); border: 1px solid #a98a6588; }
 
 .view-key { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: #c7cabe; font-size: 11px; }
 .direct-key { width: 8px; height: 8px; border: 1.5px solid #ffdc8e; border-radius: 100%; }

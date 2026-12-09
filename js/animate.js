@@ -2,13 +2,13 @@
 
 import * as THREE from 'three';
 import {
-    STATE, SPEED_LEVELS, ORBIT_RADIUS, MOON_ORBIT_RADIUS, EARTH_RADIUS,
-    BEIJING_LON_RAD,
+    STATE, SPEED_LEVELS, MOON_ORBIT_RADIUS, EARTH_RADIUS,
+    STD_MERIDIAN_RAD,
 } from './state.js';
 import {
     calculateOrbitAngle, calculateMoonPhase, calculateSunLatitude,
-    solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg,
-    updateTimeDisplay, updateInfoPanel,
+    solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg, equationOfTime,
+    solarHourAngleRad, updateTimeDisplay, updateInfoPanel,
 } from './astronomy.js';
 import { moonOffset, orbitRadiusAt } from './bodies.js';
 
@@ -16,7 +16,27 @@ import { moonOffset, orbitRadiusAt } from './bodies.js';
 const _tmpVec = new THREE.Vector3();
 const _tmpVec2 = new THREE.Vector3();
 const _tmpVec3 = new THREE.Vector3();
+const _tmpVec4 = new THREE.Vector3();
+const _tmpVec5 = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
+
+// 与 materials.js 中 createSkyDome 保持一致的大气前景散射亮度，
+// 用于地面视角补偿月面暗部，避免白天新月在蓝天中呈“纯黑洞”。
+function groundSkyScatterRGB(dirY, dotSun, sunY) {
+    const smoothstep = (e0, e1, x) => {
+        const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+    };
+    const day = smoothstep(-0.15, 0.22, sunY);
+    const dusk = Math.exp(-6.5 * Math.abs(sunY + 0.046));
+    const horizon = Math.exp(-Math.max(dirY, 0) * 3.8);
+    const forward = Math.pow(Math.max(dotSun, 0), 5);
+    const alpha = 0.20 + 0.80 * Math.max(day, dusk);
+    const r = (0.001 + 0.040 * day + horizon * (0.22 * day + 0.06 * dusk) + dusk * horizon * (0.15 + 0.85 * forward) * 0.75 + day * forward * 0.17) * alpha;
+    const g = (0.0018 + 0.1452 * day + horizon * (0.30 * day + 0.038 * dusk) + dusk * horizon * (0.15 + 0.85 * forward) * 0.24 + day * forward * 0.16) * alpha;
+    const b = (0.0045 + 0.3355 * day + horizon * (0.32 * day + 0.07 * dusk) + dusk * horizon * (0.15 + 0.85 * forward) * 0.055 + day * forward * 0.10) * alpha;
+    return [r, g, b];
+}
 
 // 更新地球轨道位置 + 自转 + 月球 + 晨昏线
 export function updateEarthPosition() {
@@ -32,12 +52,13 @@ export function updateEarthPosition() {
     // 立即更新世界矩阵（月球位置计算依赖它）
     STATE.earthGroup.updateMatrixWorld(true);
 
-    // 地球自转（按北京时间，正午时北京所在经线正对太阳）
-    const d = new Date(STATE.simTime);
-    const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
+    // 地球自转（计入 120°E 东八区标准经线与均时差，使 3D 晨昏线与日出日落时刻严格一致）
+    const utcMs = ((STATE.simTime % 86400000) + 86400000) % 86400000;
+    const beijingHour = (utcMs / 3600000 + 8) % 24;
+    const eotHours = equationOfTime(STATE.simTime) / 60;
     const toSun = Math.atan2(-x, -z * Math.cos(STATE.earthGroup.rotation.x));
-    const rotationFromNoon = (beijingHour - 12) * Math.PI / 12;
-    STATE.earth.rotation.y = toSun + rotationFromNoon - BEIJING_LON_RAD;
+    const rotationFromNoon = (beijingHour - 12 + eotHours) * Math.PI / 12;
+    STATE.earth.rotation.y = toSun + rotationFromNoon - STD_MERIDIAN_RAD;
 
     // 更新晨昏 shader uniform（世界空间中太阳方向）
     const sunDir = _tmpVec.set(-x, 0, -z).normalize();
@@ -57,10 +78,9 @@ export function updateEarthPosition() {
         STATE.terminatorLine.visible = STATE.showTerminator;
         if (STATE.showTerminator) {
             // 构造与 localSun 垂直的基
-            const basis = new THREE.Vector3(0, 1, 0);
-            if (Math.abs(localSun.y) > 0.9) basis.set(1, 0, 0);
+            const basis = Math.abs(localSun.y) > 0.9 ? _tmpVec4.set(1, 0, 0) : _tmpVec4.set(0, 1, 0);
             const u = _tmpVec3.crossVectors(localSun, basis).normalize();
-            const v = new THREE.Vector3().crossVectors(localSun, u).normalize();
+            const v = _tmpVec5.crossVectors(localSun, u).normalize();
             const pos = STATE.terminatorLine.geometry.attributes.position;
             const R = EARTH_RADIUS * 1.007;
             for (let i = 0; i <= 128; i++) {
@@ -96,19 +116,24 @@ export function updateEarthPosition() {
     }
 }
 
-// 更新城市标签投影
+// 更新城市标签投影（优先保留当前选中城市，避免被邻近城市遮挡隐藏）
 function updateCityLabels() {
     const placed = [];
     const isClose = STATE.currentViewMode === 'earth';
     const camera = STATE.camera;
-    for (const city of STATE.cityElements) {
+    const ordered = STATE.cityElements.slice().sort((a, b) =>
+        (b.city === STATE.infoCity ? 1 : 0) - (a.city === STATE.infoCity ? 1 : 0)
+    );
+    for (const city of ordered) {
+        const isActive = city.city === STATE.infoCity;
+        city.label.classList.toggle('active', isActive);
         const point = STATE.earth.localToWorld(_tmpVec.copy(city.localPos));
         const normal = _tmpVec2.copy(point).sub(STATE.earthGroup.position).normalize();
         const facing = normal.dot(_tmpVec3.copy(camera.position).sub(point).normalize());
         const projected = point.project(camera);
         const x = (0.5 + projected.x * 0.5) * innerWidth;
         const y = (0.5 - projected.y * 0.5) * innerHeight;
-        const overlaps = placed.some(btn => Math.abs(x - btn.x) < 35 && Math.abs(y - btn.y) < 17);
+        const overlaps = placed.some(btn => Math.abs(x - btn.x) < 42 && Math.abs(y - btn.y) < 19);
         const show = isClose && facing > 0.10 && projected.z < 1 && !overlaps;
         city.label.hidden = !show;
         if (show) {
@@ -137,7 +162,7 @@ function updateCameraFollow() {
 }
 
 // 月球高度角/方位角（当地水平坐标；与 3D 月球同模型，保证标记与月球网格重合）
-function moonAltAz(t, lat, lonOffsetDeg, eps) {
+function moonAltAz(t, lat, lonDeg, eps) {
     const phase = calculateMoonPhase(t);
     const sunLonDeg = solarLongitudeDeg(t);
     const lamTrue = (sunLonDeg + phase * 360) * Math.PI / 180; // 月球真黄经
@@ -152,11 +177,8 @@ function moonAltAz(t, lat, lonOffsetDeg, eps) {
     const sunLonRad = sunLonDeg * Math.PI / 180;
     const raS = Math.atan2(Math.sin(sunLonRad) * Math.cos(eps), Math.cos(sunLonRad));
 
-    // 时角 = 太阳时角 + 日月经度差（场景按时钟对齐太阳，不用均时差，与 3D 一致）
-    const d = new Date(t);
-    const bjHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
-    // 场景按北京经线对齐太阳，其它城市按经度差补时角
-    const H = (bjHour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180 + (raS - raM);
+    // 与日弧使用同一真太阳时角（含 120°E 经差与均时差）
+    const H = solarHourAngleRad(t, lonDeg) + (raS - raM);
 
     const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
     const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
@@ -202,18 +224,12 @@ function updateGroundArc() {
     // 正午太阳方位（北半球看南/南半球看北/热带随直射点），供相机跟随使用
     g.lookAz = (city.lat >= declDeg) ? Math.PI : 0;
 
-    const d = new Date(STATE.simTime);
-    const beijingHour = (d.getUTCHours() + 8 + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) % 24;
-
     // 地面模式下：太阳/月球网格每帧按弧线公式方向精确放置（以城市为基准点），
     // 保证天上只有一个太阳/月亮且正好落在弧线上；退出地面视角时恢复（ui.js）
     const q = _tmpQuat;
     g.group.getWorldQuaternion(q);
     const cityW = _tmpVec3;
     g.group.getWorldPosition(cityW);
-
-    // 场景以北京经线(116.397°E)对齐太阳，其它城市按经度差补时角
-    const lonOffsetDeg = city.lon - 116.397;
 
     const R = 48;
     const dayStart = Math.floor((STATE.simTime + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000;
@@ -237,7 +253,7 @@ function updateGroundArc() {
 
         for (let i = 0; i < n; i++) {
             const t = dayStart + (i / (n - 1)) * 24 * 3600000;
-            const ma = moonAltAz(t, lat, lonOffsetDeg, eps);
+            const ma = moonAltAz(t, lat, city.lon, eps);
             posMoon.setXYZ(nMoon++,
                 Math.cos(ma.alt) * Math.sin(ma.az) * R,
                 Math.sin(ma.alt) * R,
@@ -250,27 +266,32 @@ function updateGroundArc() {
 
     }
 
-    // 月球网格放到月弧公式方向（月相纹理不变，视觉与弧线完全重合）
-    const maNow = moonAltAz(STATE.simTime, lat, lonOffsetDeg, eps);
-    const moonDirW = _tmpVec2.set(
-        Math.cos(maNow.alt) * Math.sin(maNow.az),
-        Math.sin(maNow.alt),
-        -Math.cos(maNow.alt) * Math.cos(maNow.az)).applyQuaternion(q);
-    STATE.moon.position.copy(cityW).addScaledVector(moonDirW, 120);
-
-    // 当前太阳位置
-    const H = (beijingHour - 12) * 15 * Math.PI / 180 + lonOffsetDeg * Math.PI / 180;
+    // 当前太阳位置（与面板日出日落一致：含 120°E 经差与均时差）
+    const H = solarHourAngleRad(STATE.simTime, city.lon);
     const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(H);
     const alt = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
     const az = Math.atan2(Math.sin(H),
         Math.cos(H) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
-    // 太阳网格放到日弧公式方向（视觉与弧线完全重合）
-    const sunDirW = _tmpVec.set(
+    // 太阳局部方向（供天空着色器与白天月面大气补偿共用）
+    const sunDirLocal = _tmpVec4.set(
         Math.cos(alt) * Math.sin(az),
         Math.sin(alt),
         -Math.cos(alt) * Math.cos(az));
-    g.sky.material.uniforms.localSun.value.copy(sunDirW);
-    sunDirW.applyQuaternion(q);
+    g.sky.material.uniforms.localSun.value.copy(sunDirLocal);
+
+    // 月球网格放到月弧公式方向，并按当前天空散射光补偿月面暗部
+    const maNow = moonAltAz(STATE.simTime, lat, city.lon, eps);
+    const moonDirLocal = _tmpVec5.set(
+        Math.cos(maNow.alt) * Math.sin(maNow.az),
+        Math.sin(maNow.alt),
+        -Math.cos(maNow.alt) * Math.cos(maNow.az));
+    const [sr, sg, sb] = groundSkyScatterRGB(moonDirLocal.y, moonDirLocal.dot(sunDirLocal), sunDirLocal.y);
+    STATE.moon.material.emissive.setRGB(sr, sg, sb);
+    const moonDirW = _tmpVec2.copy(moonDirLocal).applyQuaternion(q);
+    STATE.moon.position.copy(cityW).addScaledVector(moonDirW, 120);
+
+    // 太阳网格放到日弧公式方向（视觉与弧线完全重合）
+    const sunDirW = _tmpVec.copy(sunDirLocal).applyQuaternion(q);
     STATE.sun.position.copy(cityW).addScaledVector(sunDirW, 190);
     STATE.sunLight.position.copy(STATE.sun.position);
 }
@@ -313,9 +334,9 @@ export function animate() {
     // 实现"拖动=原地转头"且相机始终固定在地表
     if (STATE.currentViewMode === 'ground' && STATE.ground && STATE.ground.camLocalPos) {
         STATE.ground.camLocalPos.copy(
-            STATE.ground.group.worldToLocal(STATE.camera.position.clone()));
+            STATE.ground.group.worldToLocal(_tmpVec4.copy(STATE.camera.position)));
         STATE.ground.tgtLocalPos.copy(
-            STATE.ground.group.worldToLocal(STATE.controls.target.clone()));
+            STATE.ground.group.worldToLocal(_tmpVec5.copy(STATE.controls.target)));
     }
 
     STATE.renderer.render(STATE.scene, STATE.camera);

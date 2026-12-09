@@ -10,14 +10,12 @@ export const AXIAL_TILT_RAD = 23.5 * Math.PI / 180;
 export const MOON_ORBIT_INCL_RAD = 5.0 * Math.PI / 180;
 export const MOON_NODE_DEG = 0;
 
-// 北京地理坐标
+// 北京地理坐标与东八区标准经线（120°E）
 export const BEIJING_LAT = 39.9042;
 export const BEIJING_LON = 116.397;
-// 地球自转校准角 = 北京经度（弧度）。
-// 用于自转对齐：北京时间正午时北京所在经线正对太阳。
-// 注意：贴图与局部坐标系的 90° 经度偏移不在这里补偿，
-// 而是在 bodies.js 中通过纹理 offset.x 单独校准（两者混在一起曾是历史 bug）。
 export const BEIJING_LON_RAD = 116.397 * Math.PI / 180;
+export const STD_MERIDIAN_DEG = 120;
+export const STD_MERIDIAN_RAD = 120 * Math.PI / 180;
 
 // 速率档位
 export const SPEED_LEVELS = [1, 60, 600, 3600, 21600, 86400, 604800, 2592000, 7776000, 31536000];
@@ -59,13 +57,16 @@ export const MOON_PHASE_NAMES = [
     "新月", "峨眉月", "上弦月", "盈凸月", "满月", "亏凸月", "下弦月", "残月"
 ];
 
-// 城市标记（自定义城市会在运行时追加到此数组）
+// 城市标记（前五座为常用中国城市，后三座为赤道/南半球/北极圈对照点；自定义城市追加于后）
 export const CITIES = [
     { name: "北京", lat: 39.9042, lon: 116.397, color: 0xf0c47e },
     { name: "南宁", lat: 22.817, lon: 108.366, color: 0xaddad0 },
     { name: "深圳", lat: 22.543, lon: 114.058, color: 0xa9d5e7 },
     { name: "柳州", lat: 24.326, lon: 109.411, color: 0xe3b5ab },
-    { name: "丹东", lat: 40.129, lon: 124.383, color: 0xc4d6ac }
+    { name: "丹东", lat: 40.129, lon: 124.383, color: 0xc4d6ac },
+    { name: "新加坡", lat: 1.352, lon: 103.820, color: 0x9fd8c4 },
+    { name: "悉尼", lat: -33.868, lon: 151.209, color: 0xe8b99a },
+    { name: "特罗姆瑟", lat: 69.649, lon: 18.955, color: 0xb9d6f2 }
 ];
 
 // 可变运行时状态

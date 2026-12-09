@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="description" content="切换地球、公转与地面视角，比较地轴倾斜、节气、直射纬度和各地昼长。可分享指定地点和日期的观测状态。">
@@ -10,8 +10,8 @@
     <link rel="icon" type="image/png" href="./journal/mark.png">
     <meta name="theme-color" content="#141614">
     <link rel="stylesheet" href="/home-orbit/type/han-v1.css">
-  <link rel="stylesheet" href="./journal/parallax.css?v=han-1">
-    <link rel="stylesheet" href="./journal/observatory.css?v=observations-1">
+    <link rel="stylesheet" href="./journal/parallax.css?v=han-1">
+    <link rel="stylesheet" href="./journal/observatory.css?v=observations-2">
 </head>
 <body>
     <header class="px-mast">
@@ -24,55 +24,68 @@
             <button type="button" data-view="earth" class="toolbar-btn" aria-pressed="true">地球近景</button>
             <button type="button" data-view="sun" class="toolbar-btn" aria-pressed="false">公转全景</button>
             <button type="button" id="ground-btn" data-view="ground" class="toolbar-btn" aria-pressed="false">地面视角</button>
+            <button type="button" id="tools-toggle" class="toolbar-btn mobile-only" aria-controls="toolbar-extra" aria-expanded="false">工具</button>
         </div>
-        <div class="toolbar-row">
-            <button id="adjust-btn" class="toolbar-btn" aria-controls="time-adjust" aria-expanded="false">调整时间</button>
-            <button id="reset-btn" class="toolbar-btn">当前时间</button>
-            <button id="screenshot-btn" class="toolbar-btn">截图</button>
-            <button id="share-btn" class="toolbar-btn">分享</button>
-        </div>
-        <p id="share-message" class="panel-msg" role="status" hidden></p>
-        <div class="toolbar-row">
-            <button id="tilt-btn" aria-pressed="true" class="toolbar-btn">地轴倾斜</button>
-            <button id="terminator-btn" aria-pressed="true" class="toolbar-btn">晨昏线开</button>
-            <button id="city-btn" class="toolbar-btn">自定义城市</button>
-        </div>
-        <form id="time-adjust" class="side-panel" novalidate>
-            <div class="time-row">
-                <label for="year-input">年</label><input type="number" id="year-input" min="2000" max="2100">
-                <label for="month-input">月</label><input type="number" id="month-input" min="1" max="12">
-                <label for="day-input">日</label><input type="number" id="day-input" min="1" max="31">
+        <div id="toolbar-extra" class="toolbar-extra">
+            <div class="toolbar-row term-quick" role="group" aria-label="快速跳转二分二至">
+                <button type="button" data-term-angle="0" class="toolbar-btn term-btn">春分</button>
+                <button type="button" data-term-angle="90" class="toolbar-btn term-btn">夏至</button>
+                <button type="button" data-term-angle="180" class="toolbar-btn term-btn">秋分</button>
+                <button type="button" data-term-angle="270" class="toolbar-btn term-btn">冬至</button>
             </div>
-            <div class="time-row">
-                <label for="hour-input">时</label><input type="number" id="hour-input" min="0" max="23">
-                <label for="minute-input">分</label><input type="number" id="minute-input" min="0" max="59">
-                <label for="second-input">秒</label><input type="number" id="second-input" min="0" max="59">
+            <div class="toolbar-row city-row">
+                <label class="inline-label" for="city-select">地点</label>
+                <select id="city-select" class="toolbar-select" aria-label="选择观测城市"></select>
+                <button type="button" id="city-btn" class="toolbar-btn" aria-controls="city-add" aria-expanded="false">自定义</button>
             </div>
-            <div id="time-error" role="alert" hidden></div>
-            <button id="apply-time" type="submit" class="panel-btn">应用时间（北京时间）</button>
-        </form>
-        <div id="city-add" class="side-panel">
-            <div class="time-row">
-                <label for="city-name-input">名称</label><input type="text" id="city-name-input" maxlength="10" placeholder="如：哈尔滨">
+            <div class="toolbar-row">
+                <button type="button" id="adjust-btn" class="toolbar-btn" aria-controls="time-adjust" aria-expanded="false">调整时间</button>
+                <button type="button" id="reset-btn" class="toolbar-btn">当前时间</button>
+                <button type="button" id="screenshot-btn" class="toolbar-btn">截图</button>
+                <button type="button" id="share-btn" class="toolbar-btn">分享</button>
             </div>
-            <div class="time-row">
-                <label for="city-lat-input">纬度</label><input type="number" id="city-lat-input" step="0.001" min="-90" max="90" placeholder="-90~90">
-                <label for="city-lon-input">经度</label><input type="number" id="city-lon-input" step="0.001" min="-180" max="180" placeholder="-180~180">
+            <p id="share-message" class="panel-msg" role="status" hidden></p>
+            <div class="toolbar-row">
+                <button type="button" id="tilt-btn" aria-pressed="true" class="toolbar-btn">地轴倾斜</button>
+                <button type="button" id="terminator-btn" aria-pressed="true" class="toolbar-btn">晨昏线开</button>
             </div>
-            <div class="time-row">
-                <button id="city-add-btn" class="panel-btn">添加城市</button>
-                <button id="city-clear-btn" class="panel-btn secondary">清除自定义</button>
+            <form id="time-adjust" class="side-panel" novalidate>
+                <div class="time-row">
+                    <label for="year-input">年</label><input type="number" id="year-input" min="2000" max="2100">
+                    <label for="month-input">月</label><input type="number" id="month-input" min="1" max="12">
+                    <label for="day-input">日</label><input type="number" id="day-input" min="1" max="31">
+                </div>
+                <div class="time-row">
+                    <label for="hour-input">时</label><input type="number" id="hour-input" min="0" max="23">
+                    <label for="minute-input">分</label><input type="number" id="minute-input" min="0" max="59">
+                    <label for="second-input">秒</label><input type="number" id="second-input" min="0" max="59">
+                </div>
+                <div id="time-error" role="alert" hidden></div>
+                <button id="apply-time" type="submit" class="panel-btn">应用时间（北京时间）</button>
+            </form>
+            <div id="city-add" class="side-panel">
+                <div class="time-row">
+                    <label for="city-name-input">名称</label><input type="text" id="city-name-input" maxlength="10" placeholder="如：哈尔滨">
+                </div>
+                <div class="time-row">
+                    <label for="city-lat-input">纬度</label><input type="number" id="city-lat-input" step="0.001" min="-90" max="90" placeholder="-90~90">
+                    <label for="city-lon-input">经度</label><input type="number" id="city-lon-input" step="0.001" min="-180" max="180" placeholder="-180~180">
+                </div>
+                <div class="time-row">
+                    <button type="button" id="city-add-btn" class="panel-btn">添加城市</button>
+                    <button type="button" id="city-clear-btn" class="panel-btn secondary">清除自定义</button>
+                </div>
+                <div id="city-add-msg" class="panel-msg">添加后可在地点下拉框或地球标记中切换观测</div>
             </div>
-            <div id="city-add-msg" class="panel-msg">添加后点击地图上的标记，可查看该城市昼长/日出日落/正午高度</div>
         </div>
         <div id="time-panel">
             <div id="sim-time">00:00:00</div>
             <div id="sim-date">2026-01-01</div>
         </div>
-        <div class="view-key" data-key="earth"><span class="direct-key"></span>太阳直射点</div>
-        <div class="view-key" data-key="sun" hidden>点选节气可跳转日期</div>
+        <div class="view-key" data-key="earth"><span class="direct-key"></span>太阳直射点 · 点击城市可切换</div>
+        <div class="view-key" data-key="sun" hidden>点选轨道节气可跳转日期</div>
         <div class="view-key arc-key" data-key="ground" hidden>
-            <span>当日日弧</span><span>夏至</span><span>冬至</span><span>月球</span>
+            <span>当日日弧</span><span class="solstice-legend">夏至</span><span class="solstice-legend">冬至</span><span>月球</span>
         </div>
         <details class="experiment-links">
             <summary>其他实验</summary>
@@ -103,24 +116,25 @@
     </section>
     <details id="info-panel" class="readout almanac">
         <summary>四季观测</summary>
-        <div class="stat"><span class="stat-label">当前视角</span><span class="stat-value" id="view-mode">太阳视角</span></div>
-        <div class="stat"><span class="stat-label">北半球季节</span><span class="stat-value" id="season-name">春季</span></div>
+        <div class="stat"><span class="stat-label">当前视角</span><span class="stat-value" id="view-mode">地球近景</span></div>
+        <div class="stat"><span class="stat-label" id="season-label">北半球季节</span><span class="stat-value" id="season-name">春季</span></div>
         <div class="stat"><span class="stat-label">当前节气</span><span class="stat-value" id="solar-term">春分</span></div>
         <div class="stat"><span class="stat-label">太阳黄经</span><span class="stat-value" id="orbit-angle">0°</span></div>
-        <div class="stat"><span class="stat-label">直射纬度</span><span class="stat-value" id="sun-latitude">0°</span></div>
+        <div class="stat"><span class="stat-label">直射纬度</span><span class="stat-value" id="sun-latitude">赤道 0.00°</span></div>
         <div class="stat"><span class="stat-label" id="day-length-label">昼长(北京)</span><span class="stat-value" id="day-length">--</span></div>
         <div class="stat"><span class="stat-label" id="sunrise-label">日出(北京)</span><span class="stat-value" id="sunrise">--</span></div>
         <div class="stat"><span class="stat-label" id="sunset-label">日落(北京)</span><span class="stat-value" id="sunset">--</span></div>
+        <div class="stat"><span class="stat-label" id="sun-alt-label">当前高度(北京)</span><span class="stat-value" id="sun-alt">--</span></div>
         <div class="stat"><span class="stat-label" id="noon-alt-label">正午高度(北京)</span><span class="stat-value" id="noon-alt">--</span></div>
         <div class="stat"><span class="stat-label">月相</span><span class="stat-value" id="moon-phase">新月</span></div>
         <div class="stat"><span class="stat-label">天象提示</span><span class="stat-value" id="eclipse-hint">--</span></div>
         <span id="city-name-label" style="display:none">北京</span>
-        <p class="data-source">数据由演示模型估算，日出、日落时刻按北京时间显示。</p>
+        <p class="data-source">数据由天文演示模型计算，日出、日落时刻按北京时间显示。</p>
     </details>
     <div id="term-card" class="readout">
         <div id="term-card-head">
             <span id="term-card-name">春分</span>
-            <button id="term-card-close" aria-label="关闭节气详情">✕</button>
+            <button type="button" id="term-card-close" aria-label="关闭节气详情">✕</button>
         </div>
         <div class="stat"><span class="stat-label">节气时刻(北京时间)</span><span class="stat-value" id="term-card-date">--</span></div>
         <div class="stat"><span class="stat-label">太阳直射纬度</span><span class="stat-value" id="term-card-sunlat">--</span></div>
@@ -137,24 +151,25 @@
         <label id="speed-label" for="speed-slider">速率</label>
         <input type="range" id="speed-slider" min="0" max="9" step="1" value="0">
         <span id="speed-value">1秒=1秒</span>
-        <button id="pause-btn">⏸ 暂停</button>
+        <button type="button" id="pause-btn">⏸ 暂停</button>
     </div>
 
-    <div class="key-hints">空格:暂停 | ←→:切换档位 | R:当前时间 | Esc:返回太阳视角</div>
+    <div class="key-hints">1/2/3:视角 | 空格:暂停 | ←→:档位 | R:当前时间 | Esc:返回公转全景</div>
 
     <script>document.getElementById("info-panel").open = matchMedia("(min-width: 761px)").matches;</script>
     <script type="importmap">
     {
         "imports": {
             "three": "/earth-sun-seasons/lib/three.module.js",
-            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=observations-1",
-            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=observations-1",
+            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=observations-2",
+            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=observations-2",
             "/earth-sun-seasons/js/materials.js": "/earth-sun-seasons/js/materials.js?v=globe2",
-            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=observations-1",
-            "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=globe2"
+            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=observations-2",
+            "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=observations-2",
+            "/earth-sun-seasons/js/astronomy.js": "/earth-sun-seasons/js/astronomy.js?v=observations-2"
         }
     }
     </script>
-    <script type="module" src="/earth-sun-seasons/js/main.js?v=observations-1"></script>
+    <script type="module" src="/earth-sun-seasons/js/main.js?v=observations-2"></script>
 </body>
 </html>

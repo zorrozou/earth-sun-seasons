@@ -193,9 +193,15 @@ export function addCityMarker(city) {
     STATE.guides.add(marker);
 
     const container = document.getElementById('canvas-container');
-    const label = document.createElement('div');
+    const label = document.createElement('button');
+    label.type = 'button';
     label.textContent = city.name;
     label.className = 'city-label';
+    label.setAttribute('aria-label', '切换到' + city.name);
+    label.addEventListener('click', function (e) {
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('seasons:select-city', { detail: city }));
+    });
     container.appendChild(label);
 
     STATE.cityElements.push({ marker: marker, label: label, localPos: pos, city: city });
@@ -299,9 +305,23 @@ export function createGroundView() {
     groundDisc.rotation.x = -Math.PI / 2; // 圆盘默认朝 +Z，转到水平（法线朝 +Y 天顶）
     group.add(groundDisc);
 
-    // 地平线圆
+    // 地平线圆与地面罗盘刻度环
     const horizon = makeCircleLine(50, 0.04, 0xb3c7bc, 0.85);
     group.add(horizon);
+    group.add(makeCircleLine(33, 0.03, 0x8ea39c, 0.22));
+    group.add(makeCircleLine(17, 0.03, 0x8ea39c, 0.18));
+    const spokes = [];
+    for (let deg = 0; deg < 180; deg += 45) {
+        const a = deg * Math.PI / 180;
+        spokes.push(
+            new THREE.Vector3(Math.sin(a) * 50, 0.03, Math.cos(a) * 50),
+            new THREE.Vector3(-Math.sin(a) * 50, 0.03, -Math.cos(a) * 50)
+        );
+    }
+    group.add(new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(spokes),
+        new THREE.LineBasicMaterial({ color: 0x8ea39c, transparent: true, opacity: 0.22, depthWrite: false })
+    ));
 
     const marks = [];
     for (let degree = 0; degree < 360; degree += 5) {
@@ -362,7 +382,7 @@ export function createGroundView() {
     const moonArcGeo = new THREE.BufferGeometry();
     moonArcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
     const moonArc = new THREE.Line(moonArcGeo,
-        new THREE.LineDashedMaterial({ color: 0xb4d6ea, transparent: true, opacity: 0.78, dashSize: 0.7, gapSize: 0.5 }));
+        new THREE.LineDashedMaterial({ color: 0xb4d6ea, transparent: true, opacity: 0.56, dashSize: 0.7, gapSize: 0.5 }));
     group.add(moonArc);
 
     group.visible = false;
@@ -378,7 +398,9 @@ export function orientGroundView(city) {
     if (!STATE.ground) return;
     const up = latLonToVec3(city.lat, city.lon, 1).normalize();
     const axis = new THREE.Vector3(0, 1, 0); // 地球局部坐标中的自转轴
-    const north = axis.clone().sub(up.clone().multiplyScalar(axis.dot(up))).normalize();
+    const north = axis.clone().sub(up.clone().multiplyScalar(axis.dot(up)));
+    if (north.lengthSq() < 1e-8) north.set(0, 0, -1);
+    else north.normalize();
     const east = new THREE.Vector3().crossVectors(north, up).normalize();
     const south = north.clone().negate();
     const m = new THREE.Matrix4().makeBasis(east, up, south);
