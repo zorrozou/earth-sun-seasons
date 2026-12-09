@@ -15,7 +15,7 @@ const CUSTOM_CITIES_KEY = 'ess-custom-cities-v1';
 export function frameSunOverview() {
     // Preserve the whole orbit and solar term labels on narrow displays, where horizontal FOV is smaller.
     const scale = 1 / Math.min(1, STATE.camera.aspect);
-    STATE.camera.position.set(390, 285, 390).multiplyScalar(scale);
+    STATE.camera.position.set(420, 320, 420).multiplyScalar(scale);
 }
 
 function setViewMode(mode, share = true) {
