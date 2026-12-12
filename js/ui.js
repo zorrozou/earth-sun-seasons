@@ -12,10 +12,22 @@ import { addCityMarker, removeCityMarker, orientGroundView, latLonToVec3 } from 
 const CUSTOM_CITIES_KEY = 'ess-custom-cities-v1';
 
 // ======== 视角切换 ========
+// Frame the outer label ring as well as the orbit, leaving room for the
+// two characters at each edge. Keep relative user zoom across resizes.
+let framedDistance = 0;
+function overviewDistance() {
+    const width = window.innerWidth, height = window.innerHeight;
+    const sidePanels = width > 1080 ? 640 : 38;
+    const usableWidth = Math.max(250, width - sidePanels);
+    // 55° lens, ~38° camera elevation, labels at a radius of 376.
+    const toPixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(55/2)));
+    const horizontal = Math.hypot(305, 2 * 380 * toPixels / usableWidth);
+    const vertical = 310 + 248 * toPixels / Math.max(110, height/2 - 125);
+    return Math.max(horizontal, vertical);
+}
 export function frameSunOverview() {
-    // Preserve the whole orbit and solar term labels on narrow displays, where horizontal FOV is smaller.
-    const scale = 1 / Math.min(1, STATE.camera.aspect);
-    STATE.camera.position.set(420, 320, 420).multiplyScalar(scale);
+    framedDistance = overviewDistance();
+    STATE.camera.position.set(420, 460, 420).setLength(framedDistance);
 }
 
 function setViewMode(mode, share = true) {
@@ -57,7 +69,7 @@ function setViewMode(mode, share = true) {
         frameSunOverview();
         STATE.controls.target.set(0, 0, 0);
         STATE.controls.minDistance = 48;
-        STATE.controls.maxDistance = 1250 / Math.min(1, STATE.camera.aspect);
+        STATE.controls.maxDistance = Math.max(1250, framedDistance * 1.32);
         if (viewEl) viewEl.textContent = '公转全景';
     } else if (mode === 'earth') {
         const earthPos = STATE.earthGroup.position.clone();
@@ -178,11 +190,14 @@ function takeScreenshot() {
 }
 
 // ======== 节气详情卡片 ========
-function showTermCard(termData, explicitDate) {
+// 播放继续时卡片仍展示选中的节气时刻，城市和地轴设置则跟随当前实验。
+let selectedTerm = null;
+
+function refreshTermCard() {
+    if (!selectedTerm) return;
     const card = document.getElementById('term-card');
     if (!card) return;
-    const date = explicitDate || getTermDate(beijingYear(STATE.simTime), termData.angle);
-    const ts = date.getTime();
+    const { term, ts } = selectedTerm;
     const f = formatBeijing(ts);
 
     const orbitAngle = calculateOrbitAngle(ts);
@@ -193,8 +208,8 @@ function showTermCard(termData, explicitDate) {
 
     const nameEl = document.getElementById('term-card-name');
     if (nameEl) {
-        nameEl.textContent = termData.termName;
-        nameEl.style.color = SOLAR_TERMS[termData.termIdx].color;
+        nameEl.textContent = term.name;
+        nameEl.style.color = term.color;
     }
 
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -206,14 +221,14 @@ function showTermCard(termData, explicitDate) {
 }
 
 function hideTermCard() {
+    selectedTerm = null;
     const card = document.getElementById('term-card');
     if (card) card.classList.remove('show');
 }
 
-function jumpToSolarTerm(angleDeg, openCard = false) {
-    const idx = SOLAR_TERMS.findIndex(t => t.angle === angleDeg);
-    if (idx < 0) return;
-    const term = SOLAR_TERMS[idx];
+function jumpToSolarTerm(angleDeg) {
+    const term = SOLAR_TERMS.find(t => t.angle === angleDeg);
+    if (!term) return;
     const year = beijingYear(STATE.simTime);
     const targetDate = getTermDate(year, term.angle);
     STATE.simTime = targetDate.getTime();
@@ -222,7 +237,10 @@ function jumpToSolarTerm(angleDeg, openCard = false) {
     updateTimeDisplay();
     updateInfoPanel();
     if (STATE.currentViewMode === 'ground') setViewMode('ground', false);
-    if (openCard) showTermCard({ angle: term.angle, termName: term.name, termIdx: idx }, targetDate);
+    if (STATE.currentViewMode === 'sun' || selectedTerm) {
+        selectedTerm = { term, ts: STATE.simTime };
+        refreshTermCard();
+    }
     updateShareUrl();
 }
 
@@ -310,6 +328,7 @@ function selectCity(city, focusEarth = false) {
     STATE.infoCity = city;
     refreshCitySelect();
     updateInfoPanel();
+    refreshTermCard();
     if (STATE.currentViewMode === 'ground') {
         setViewMode('ground', false);
     } else if (focusEarth && STATE.currentViewMode === 'earth' && STATE.earth && STATE.earthGroup) {
@@ -326,6 +345,13 @@ function selectCity(city, focusEarth = false) {
 
 // ======== 初始化 UI ========
 export function initUI() {
+    document.addEventListener('visibilitychange', () => { STATE.lastRealTime = Date.now(); });
+    const sunLink = document.getElementById('sun-closeup');
+    sunLink.addEventListener('click', () => {
+        const url = new URL(sunLink.href);
+        url.search = new URLSearchParams({body:'Sun', t:Math.round(STATE.simTime), paused:+STATE.paused, s:STATE.currentSpeedIndex});
+        sunLink.href = url;
+    });
     // ---- 速率滑块 ----
     const speedSlider = document.getElementById('speed-slider');
     const speedValueEl = document.getElementById('speed-value');
@@ -347,6 +373,7 @@ export function initUI() {
     // ---- 暂停/继续 ----
     function togglePause() {
         STATE.paused = !STATE.paused;
+        if (STATE.paused) updateInfoPanel();
         updatePauseButton();
         STATE.lastRealTime = Date.now();
         updateShareUrl();
@@ -371,6 +398,7 @@ export function initUI() {
         updateTiltButton();
         updateEarthPosition();
         updateInfoPanel();
+        refreshTermCard();
         if (STATE.currentViewMode === 'ground') setViewMode('ground', false);
         updateShareUrl();
     });
@@ -416,7 +444,7 @@ export function initUI() {
     // ---- 二分二至快捷跳转 ----
     document.querySelectorAll('[data-term-angle]').forEach(btn => {
         btn.addEventListener('click', () => {
-            jumpToSolarTerm(Number(btn.dataset.termAngle), STATE.currentViewMode === 'sun');
+            jumpToSolarTerm(Number(btn.dataset.termAngle));
         });
     });
 
@@ -472,6 +500,7 @@ export function initUI() {
             return;
         }
         STATE.simTime = Date.UTC(year, month - 1, day, hour - 8, minute, second);
+        hideTermCard();
         STATE.lastRealTime = Date.now();
         updateEarthPosition();
         updateTimeDisplay();
@@ -486,6 +515,7 @@ export function initUI() {
     const resetBtn = document.getElementById('reset-btn');
     if (resetBtn) {
         resetBtn.addEventListener('click', function () {
+            hideTermCard();
             STATE.simTime = Date.now();
             STATE.lastRealTime = Date.now();
             updateEarthPosition();
@@ -544,6 +574,7 @@ export function initUI() {
         if (e.code === 'Digit2') setViewMode('sun');
         if (e.code === 'Digit3') setViewMode('ground');
         if (e.code === 'KeyR') {
+            hideTermCard();
             STATE.simTime = Date.now();
             STATE.lastRealTime = Date.now();
             updateEarthPosition();
@@ -568,11 +599,12 @@ export function initUI() {
     window.addEventListener('resize', function () {
         if (resizeTimer) clearTimeout(resizeTimer);
         resizeTimer = setTimeout(function () {
-            const oldAspect = STATE.camera.aspect;
             STATE.camera.aspect = window.innerWidth / window.innerHeight;
             if (STATE.currentViewMode === 'sun') {
-                STATE.controls.maxDistance = 1250 / Math.min(1, STATE.camera.aspect);
-                const factor = Math.min(1, oldAspect) / Math.min(1, STATE.camera.aspect);
+                const nextDistance = overviewDistance();
+                const factor = nextDistance / framedDistance;
+                framedDistance = nextDistance;
+                STATE.controls.maxDistance = Math.max(1250, framedDistance * 1.32);
                 STATE.camera.position.sub(STATE.controls.target).multiplyScalar(factor).add(STATE.controls.target);
             }
             STATE.camera.updateProjectionMatrix();
@@ -626,18 +658,7 @@ export function initUI() {
 
         // 检测节气标签：跳转到该节气 + 展示详情卡片
         const termIntersects = STATE.currentViewMode === 'sun' ? raycaster.intersectObjects(STATE.solarTermSprites) : [];
-        if (termIntersects.length > 0) {
-            const termData = termIntersects[0].object.userData;
-            const year = beijingYear(STATE.simTime);
-            const targetDate = getTermDate(year, termData.angle);
-            STATE.simTime = targetDate.getTime();
-            STATE.lastRealTime = Date.now();
-            updateEarthPosition();
-            updateTimeDisplay();
-            updateInfoPanel();
-            showTermCard(termData, targetDate);
-            updateShareUrl();
-        }
+        if (termIntersects.length > 0) jumpToSolarTerm(termIntersects[0].object.userData.angle);
     });
 
     // 载入自定义城市

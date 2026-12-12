@@ -8,9 +8,8 @@ export const MOON_RADIUS = 3.6;
 export const AXIAL_TILT_DEG = 23.5;
 export const AXIAL_TILT_RAD = 23.5 * Math.PI / 180;
 
-// 月球轨道（白道）相对黄道面的倾角，以及升交点方向（演示用固定值）
-export const MOON_ORBIT_INCL_RAD = 5.0 * Math.PI / 180;
-export const MOON_NODE_DEG = 0;
+// 用相隔六小时的两条地心月球方向估计当前白道平面。
+export const MOON_ORBIT_SAMPLE_MS = 6 * 3600000;
 
 // 北京地理坐标与东八区标准经线（120°E）
 export const BEIJING_LAT = 39.9042;

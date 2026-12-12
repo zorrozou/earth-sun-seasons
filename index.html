@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#141614">
     <link rel="stylesheet" href="/home-orbit/type/han-v1.css">
     <link rel="stylesheet" href="./journal/parallax.css?v=han-1">
-    <link rel="stylesheet" href="./journal/observatory.css?v=observations-2">
+    <link rel="stylesheet" href="./journal/observatory.css?v=photosphere-1">
 </head>
 <body>
     <header class="px-mast">
@@ -83,7 +83,7 @@
             <div id="sim-date">2026-01-01</div>
         </div>
         <div class="view-key" data-key="earth"><span class="direct-key"></span>太阳直射点 · 点击城市可切换</div>
-        <div class="view-key" data-key="sun" hidden>点选轨道节气可跳转日期</div>
+        <div class="view-key" data-key="sun" hidden>点选节气跳转日期 <a id="sun-closeup" href="/solar-system/?body=Sun">近观太阳 ↗</a></div>
         <div class="view-key arc-key" data-key="ground" hidden>
             <span>当日日弧</span><span class="solstice-legend">夏至</span><span class="solstice-legend">冬至</span><span>月球</span>
         </div>
@@ -129,7 +129,7 @@
         <div class="stat"><span class="stat-label">月相</span><span class="stat-value" id="moon-phase">新月</span></div>
         <div class="stat"><span class="stat-label">天象提示</span><span class="stat-value" id="eclipse-hint">--</span></div>
         <span id="city-name-label" style="display:none">北京</span>
-        <p class="data-source">数据由天文演示模型计算，日出、日落时刻按北京时间显示。</p>
+        <p class="data-source">四季从立春、立夏、立秋、立冬开始。日出日落用北京时间。日月食窗口是全球粗略估算，当地未必可见。</p>
     </details>
     <div id="term-card" class="readout">
         <div id="term-card-head">
@@ -156,17 +156,18 @@
 
     <div class="key-hints">1/2/3:视角 | 空格:暂停 | ←→:档位 | R:当前时间 | Esc:返回公转全景</div>
 
-    <script>document.getElementById("info-panel").open = matchMedia("(min-width: 761px)").matches;</script>
+    <script>document.getElementById("info-panel").open = matchMedia("(min-width: 1081px)").matches;</script>
     <script type="importmap">
     {
         "imports": {
             "three": "/earth-sun-seasons/lib/three.module.js",
-            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=observations-4",
-            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=observations-3",
-            "/earth-sun-seasons/js/materials.js": "/earth-sun-seasons/js/materials.js?v=globe2",
-            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=observations-3",
-            "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=observations-3",
-            "/earth-sun-seasons/js/astronomy.js": "/earth-sun-seasons/js/astronomy.js?v=observations-3"
+            "/earth-sun-seasons/js/solar-limb.js": "/earth-sun-seasons/js/solar-limb.js?v=photosphere-1",
+            "/earth-sun-seasons/js/ui.js": "/earth-sun-seasons/js/ui.js?v=photosphere-1",
+            "/earth-sun-seasons/js/bodies.js": "/earth-sun-seasons/js/bodies.js?v=photosphere-1",
+            "/earth-sun-seasons/js/materials.js": "/earth-sun-seasons/js/materials.js?v=photosphere-1",
+            "/earth-sun-seasons/js/animate.js": "/earth-sun-seasons/js/animate.js?v=photosphere-1",
+            "/earth-sun-seasons/js/state.js": "/earth-sun-seasons/js/state.js?v=photosphere-1",
+            "/earth-sun-seasons/js/astronomy.js": "/earth-sun-seasons/js/astronomy.js?v=photosphere-1"
         }
     }
     </script>

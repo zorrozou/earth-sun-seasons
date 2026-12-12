@@ -1,16 +1,23 @@
-// 天文计算：太阳黄经/赤纬（Meeus 低精度算法）、月相、节气、昼长、日月食窗口
+// 公转全景、地面和太阳系观测台使用同一版本 Astronomy Engine。
+import { SunPosition, EclipticGeoMoon } from '../lib/astronomy-2.1.19.js';
+import { STATE, SOLAR_TERMS, MOON_PHASE_NAMES, STD_MERIDIAN_DEG } from './state.js';
 
-import { STATE, SOLAR_TERMS, MOON_PHASE_NAMES, MOON_ORBIT_INCL_RAD, MOON_NODE_DEG, STD_MERIDIAN_DEG } from './state.js';
-
-// ======== 太阳视黄经（Meeus《Astronomical Algorithms》低精度公式，误差 < 0.01°）========
-// 返回太阳视黄经 λ（度），春分 = 0°
+// The frame, data panel and ground view often sample the same instant.
+let solarTime, solarLongitude, lunarTime, moon;
 export function solarLongitudeDeg(timestamp) {
-    const jd = timestamp / 86400000 + 2440587.5; // Unix 时间戳 → 儒略日
-    const n = jd - 2451545.0;
-    const L = 280.460 + 0.9856474 * n;           // 平黄经
-    const g = (357.528 + 0.9856003 * n) * Math.PI / 180; // 平近点角
-    const lambda = L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g);
-    return ((lambda % 360) + 360) % 360;
+    if (timestamp !== solarTime) {
+        solarLongitude = SunPosition(new Date(timestamp)).elon;
+        solarTime = timestamp;
+    }
+    return solarLongitude;
+}
+
+export function lunarPosition(timestamp) {
+    if (timestamp !== lunarTime) {
+        moon = EclipticGeoMoon(new Date(timestamp));
+        lunarTime = timestamp;
+    }
+    return moon;
 }
 
 // 黄赤交角（度），长期变化对演示可忽略年变差
@@ -34,22 +41,11 @@ export function calculateSunLatitude(orbitAngleRad, timestamp) {
 
 // 月相（0 = 新月，0.5 = 满月）
 export function calculateMoonPhase(timestamp) {
-    const newMoonRef = Date.UTC(2000, 0, 6, 18, 14, 0);
-    const daysSinceNew = (timestamp - newMoonRef) / 86400000;
-    const synodicMonth = 29.530588;
-    return (((daysSinceNew % synodicMonth) + synodicMonth) % synodicMonth) / synodicMonth;
+    return ((lunarPosition(timestamp).lon - solarLongitudeDeg(timestamp) + 360) % 360) / 360;
 }
 
-// 月亮在轨道面内的角度（度，从升交点起算，与世界坐标 +X 轴同向）
-export function moonOrbitAngleDeg(timestamp) {
-    const sunLon = solarLongitudeDeg(timestamp) + 180; // 地心看太阳方向
-    return sunLon + calculateMoonPhase(timestamp) * 360;
-}
-
-// 月亮相对黄道面的纬度（度）
 export function moonEclipticLatDeg(timestamp) {
-    const a = (moonOrbitAngleDeg(timestamp) - MOON_NODE_DEG) * Math.PI / 180;
-    return Math.asin(Math.sin(MOON_ORBIT_INCL_RAD) * Math.sin(a)) * 180 / Math.PI;
+    return lunarPosition(timestamp).lat;
 }
 
 // 日月食窗口提示：朔/望且月亮靠近黄白交点时可能发生
@@ -64,7 +60,7 @@ export function eclipseHint(timestamp) {
 
 // 当前节气名称
 export function getCurrentSolarTerm(orbitAngleDeg) {
-    const angle = ((orbitAngleDeg % 360) + 360) % 360;
+    const angle = orbitAngleDeg < 0 ? (orbitAngleDeg % 360 + 360) % 360 : orbitAngleDeg % 360;
     for (let i = SOLAR_TERMS.length - 1; i >= 0; i--) {
         if (angle >= SOLAR_TERMS[i].angle) return SOLAR_TERMS[i].name;
     }
@@ -73,7 +69,7 @@ export function getCurrentSolarTerm(orbitAngleDeg) {
 
 // 季节名称（按中国二十四节气四立划分：立春 315°、立夏 45°、立秋 135°、立冬 225°；南半球相反）
 export function getSeasonName(orbitAngleDeg, latDeg = 39.9) {
-    const angle = ((orbitAngleDeg % 360) + 360) % 360;
+    const angle = orbitAngleDeg < 0 ? (orbitAngleDeg % 360 + 360) % 360 : orbitAngleDeg % 360;
     const seasons = ['春季', '夏季', '秋季', '冬季'];
     let idx;
     if (angle >= 315 || angle < 45) idx = 0;
@@ -154,32 +150,22 @@ export function noonSunAltitude(sunLatitudeDeg, latDeg) {
     return 90 - Math.abs(latDeg - sunLatitudeDeg);
 }
 
-// 根据节气黄经反解日期（精确到分钟级）
-// 约定：节气年度从 3 月春分起算，如立春(315°)落在次年 2 月
-// 注意 diff 在目标黄经的对跖点(±180°)处有间断线，直接全年二分会错误收敛到间断线；
-// 先用均匀模型取初始估计，再在 ±5 天窗口内找"连续过零"点（λ 每天约走 1°，
-// 窗口远离间断线），最后在窗口内二分。
+// 从北京时间公历元旦的黄经向前找，确保小寒至惊蛰也落在所选年份。
 export function getTermDate(year, angleDeg) {
-    const guess = Date.UTC(year, 2, 20) + (angleDeg / 360) * 365.25 * 86400000;
-    const diff = (t) => ((solarLongitudeDeg(t) - angleDeg + 540) % 360) - 180;
-
-    let prev = guess - 5 * 86400000;
-    let prevD = diff(prev);
-    const step = 6 * 3600000; // 6 小时步长
-    for (let t = prev + step; t <= guess + 5 * 86400000; t += step) {
-        const d = diff(t);
-        // 连续过零特征：两侧函数值都很小（|λ−angle|<10°）；间断线处 |diff|≈180°
-        if (prevD * d <= 0 && Math.abs(prevD) < 10 && Math.abs(d) < 10) {
-            let lo = prev, hi = t;
-            for (let i = 0; i < 40; i++) {
-                const mid = (lo + hi) / 2;
-                if (diff(lo) * diff(mid) <= 0) hi = mid; else lo = mid;
-            }
-            return new Date((lo + hi) / 2);
-        }
-        prev = t; prevD = d;
+    const start = Date.UTC(year, 0, 1, -8);
+    const arc = (angleDeg - solarLongitudeDeg(start) + 360) % 360;
+    const guess = start + Math.round(arc / 360 * 365.25 * 86400000);
+    // 黄经模型中周期修正的变化量小于 4°，在估计值前后 5 天二分可避开对跖点。
+    let lo = guess - 5 * 86400000, hi = guess + 5 * 86400000;
+    while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        const delta = solarLongitudeDeg(mid) - angleDeg;
+        const diff = delta < -180 ? delta + 360 : delta > 180 ? delta - 360 : delta;
+        if (diff >= 0) hi = mid;
+        else lo = mid;
     }
-    return new Date(guess); // 兜底（理论到不了这里）
+    // 保留已跨入节气的第一个整数毫秒，避免 Date 截断后仍显示上一节气。
+    return new Date(hi);
 }
 
 // 月相名称（按 ±1/16 周期居中划分，使"新月/满月"名称正对朔望时刻）
@@ -226,7 +212,7 @@ export function updateTimeDisplay() {
 // 更新信息面板（数据针对 STATE.infoCity，默认北京；点击城市标记可切换）
 export function updateInfoPanel() {
     const orbitAngleRad = calculateOrbitAngle(STATE.simTime);
-    const orbitAngleDeg = orbitAngleRad * 180 / Math.PI;
+    const orbitAngleDeg = solarLongitudeDeg(STATE.simTime);
     const sunLat = calculateSunLatitude(orbitAngleRad, STATE.simTime);
     const moonPhase = calculateMoonPhase(STATE.simTime);
     const city = STATE.infoCity;

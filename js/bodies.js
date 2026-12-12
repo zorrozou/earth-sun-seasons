@@ -1,7 +1,8 @@
-// 创建天体：太阳、地球（晨昏 shader + 夜灯）、月球（5°白道）、轨道、晨昏线、节气标签、城市标记、地面视角
+// 创建天体：太阳、地球（晨昏 shader + 夜灯）、月球、轨道、晨昏线、节气标签、城市标记、地面视角
 
 import * as THREE from 'three';
-import { createEarthMaterials, createPhotosphere, createSkyDome } from './materials.js';
+import { activityField, addCorona } from './solar-limb.js';
+import { createEarthMaterials, createMoonMaterial, createPhotosphere, createSkyDome } from './materials.js';
 import {
     STATE,
     ORBIT_RADIUS,
@@ -10,7 +11,6 @@ import {
     EARTH_RADIUS,
     MOON_RADIUS,
     AXIAL_TILT_RAD,
-    MOON_ORBIT_INCL_RAD,
     SOLAR_TERMS,
     CITIES,
 } from './state.js';
@@ -60,26 +60,12 @@ export function createSun() {
         createPhotosphere(loadMap('preview/photosphere.webp', THREE.NoColorSpace,
             { name: 'photosphere.webp', views: ['sun', 'ground'] })));
     STATE.scene.add(STATE.sun);
-    // An optically thin corona. The photosphere itself occludes the billboard.
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-    gradient.addColorStop(0, 'rgba(255,240,199,0.50)');
-    gradient.addColorStop(0.32, 'rgba(255,225,167,0.36)');
-    gradient.addColorStop(0.36, 'rgba(252,198,135,0.15)');
-    gradient.addColorStop(0.55, 'rgba(245,168,105,0.055)');
-    gradient.addColorStop(1, 'rgba(233,150,95,0)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 256, 256);
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const corona = new THREE.Sprite(new THREE.SpriteMaterial({
-        map, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
-    }));
-    corona.scale.set(SUN_RADIUS * 4.4, SUN_RADIUS * 4.4, 1);
-    corona.raycast = () => {};
-    STATE.sun.add(corona);
+    const uniforms = STATE.sun.material.uniforms;
+    uniforms.plasma = {value: activityField()};
+    uniforms.lens = {value: 0};
+    uniforms.phase = {value: 0};
+    uniforms.pulse = {value: 0};
+    addCorona(STATE.sun, uniforms);
 }
 
 export function orbitRadiusAt(angle) {
@@ -217,37 +203,31 @@ export function removeCityMarker(entry) {
     if (entry.label.parentNode) entry.label.parentNode.removeChild(entry.label);
 }
 
-// ======== 月球（白道相对黄道面倾角 5°）========
-// 白道面内角度 → 世界坐标偏移（绕升交点轴倾斜 MOON_ORBIT_INCL_RAD）
-export function moonOffset(angleRad, radius) {
-    const x = Math.cos(angleRad) * radius;
-    const zFlat = -Math.sin(angleRad) * radius;
-    // 绕 +X 轴（升交点方向）倾斜：y' = -z·sin(i)，z' = z·cos(i)
-    return new THREE.Vector3(
-        x,
-        -zFlat * Math.sin(MOON_ORBIT_INCL_RAD),
-        zFlat * Math.cos(MOON_ORBIT_INCL_RAD)
-    );
+// 黄道北极为 +Y，春分时地心看太阳为 −X，黄经 90° 指向 +Z。
+export function lunarDirection(out, { lon, lat }) {
+    const lambda = THREE.MathUtils.degToRad(lon);
+    const beta = THREE.MathUtils.degToRad(lat);
+    const c = Math.cos(beta);
+    return out.set(-Math.cos(lambda) * c, Math.sin(beta), Math.sin(lambda) * c);
 }
 
 export function createMoon() {
     const moonGeo = new THREE.SphereGeometry(MOON_RADIUS, 96, 56);
-    const moonMat = new THREE.MeshStandardMaterial({
-        map: loadMap('preview/lro-albedo.webp', THREE.SRGBColorSpace,
+    const moonMat = createMoonMaterial(
+        loadMap('preview/lro-albedo.webp', THREE.SRGBColorSpace,
             { name: 'lro-albedo.webp', views: ['earth', 'ground'] }),
-        normalMap: loadMap('preview/lola-normals.webp', THREE.NoColorSpace,
+        loadMap('preview/lola-normals.webp', THREE.NoColorSpace,
             { name: 'lola-normals.webp', views: ['earth', 'ground'] }),
-        displacementMap: loadMap('lola-height.webp'), displacementScale: MOON_RADIUS * 22000 / 1737400,
-        displacementBias: -MOON_RADIUS * 11000 / 1737400,
-        normalScale: new THREE.Vector2(1.3, 1.3), roughness: 1, metalness: 0, color: 0xd7d6d3,
-    });
+        loadMap('lola-height.webp')
+    );
     STATE.moon = new THREE.Mesh(moonGeo, moonMat);
     STATE.scene.add(STATE.moon);
 
-    // 月球轨道线：与月球实际运行面一致（同一白道面，修复"脱轨"）
+    // 教学圆环保留固定半径，动画中将局部 +X 对准月球、+Y 对准白道法线。
     const moPts = [];
     for (let i = 0; i <= 96; i++) {
-        moPts.push(moonOffset((i / 96) * Math.PI * 2, MOON_ORBIT_RADIUS));
+        const angle = i * Math.PI / 48;
+        moPts.push(new THREE.Vector3(Math.cos(angle), 0, -Math.sin(angle)).multiplyScalar(MOON_ORBIT_RADIUS));
     }
     STATE.moonOrbitLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(moPts),
@@ -264,33 +244,30 @@ export function createSolarTermLabels() {
         const isMain = mainTerms.indexOf(idx) !== -1;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        canvas.width = 320;
-        canvas.height = 96;
-        ctx.font = (isMain ? '600 54px serif' : '500 38px sans-serif');
+        canvas.width = 132;
+        canvas.height = 84;
+        ctx.font = isMain ? '600 44px serif' : '500 44px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
         ctx.lineWidth = 6;
         ctx.strokeStyle = 'rgba(5, 10, 16, 0.88)';
-        ctx.strokeText(term.name, 160, 48);
+        ctx.strokeText(term.name, 66, 42);
         ctx.fillStyle = ['#b8e2bb', '#f6c38f', '#e8be98', '#bce0f6'][Math.floor(idx / 6)];
-        ctx.fillText(term.name, 160, 48);
+        ctx.fillText(term.name, 66, 42);
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
         const baseOpacity = isMain ? 1 : 0.88;
-        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: baseOpacity, depthWrite: false });
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: baseOpacity, depthWrite: false, sizeAttenuation: false });
         const sprite = new THREE.Sprite(mat);
 
         const rad = term.angle * Math.PI / 180;
         const labelRadius = ORBIT_RADIUS + (isMain ? 76 : 68);
         const x = Math.cos(rad) * labelRadius;
         const z = -Math.sin(rad) * labelRadius;
-        const sx = isMain ? 62 : 42;
-        const sy = isMain ? 18.6 : 12.6;
         sprite.position.set(x, isMain ? 12 : 7, z);
-        sprite.scale.set(sx, sy, 1);
-        sprite.userData = { angle: term.angle, termName: term.name, termIdx: idx, isMain, baseOpacity, sx, sy };
+        sprite.userData = { angle: term.angle, termName: term.name, termIdx: idx, isMain, baseOpacity };
 
         STATE.scene.add(sprite);
         STATE.solarTermSprites.push(sprite);

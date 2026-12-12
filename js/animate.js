@@ -2,15 +2,15 @@
 
 import * as THREE from 'three';
 import {
-    STATE, SPEED_LEVELS, MOON_ORBIT_RADIUS, EARTH_RADIUS,
+    STATE, SPEED_LEVELS, MOON_ORBIT_RADIUS, MOON_ORBIT_SAMPLE_MS, EARTH_RADIUS,
     STD_MERIDIAN_RAD,
 } from './state.js';
 import {
-    calculateOrbitAngle, calculateMoonPhase, calculateSunLatitude,
-    solarLongitudeDeg, moonEclipticLatDeg, obliquityDeg, equationOfTime,
+    calculateOrbitAngle, solarLongitudeDeg, calculateSunLatitude, lunarPosition,
+    obliquityDeg, equationOfTime,
     solarHourAngleRad, getCurrentSolarTerm, updateTimeDisplay, updateInfoPanel,
 } from './astronomy.js';
-import { moonOffset, orbitRadiusAt } from './bodies.js';
+import { lunarDirection, orbitRadiusAt } from './bodies.js';
 
 // 复用临时对象，避免每帧分配
 const _tmpVec = new THREE.Vector3();
@@ -19,6 +19,7 @@ const _tmpVec3 = new THREE.Vector3();
 const _tmpVec4 = new THREE.Vector3();
 const _tmpVec5 = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
+const _lunarFrame = new THREE.Matrix4();
 
 // 与 materials.js 中 createSkyDome 保持一致的大气前景散射亮度，
 // 用于地面视角补偿月面暗部，避免白天新月在蓝天中呈“纯黑洞”。
@@ -94,35 +95,31 @@ export function updateEarthPosition() {
         }
     }
 
-    // 月球位置：黄道面 + 5°白道倾角（与轨道线同一平面，修复"脱轨"）
+    // 月球方向来自地心黄经、黄纬，示意距离仍用固定半径。
     if (STATE.moon) {
-        const moonPhase = calculateMoonPhase(STATE.simTime);
-        const sunLongitude = orbitAngle + Math.PI;
-        const moonAngle = sunLongitude + moonPhase * 2 * Math.PI;
+        STATE.moon.material.uniforms.sunDirection.value.copy(sunDir);
+        const moon = lunarPosition(STATE.simTime);
+        const radial = lunarDirection(_tmpVec2, moon);
+        STATE.moon.position.copy(STATE.earthGroup.position).addScaledVector(radial, MOON_ORBIT_RADIUS);
+        // 简化的潮汐锁定，月球局部 +X 对准地心，含黄纬分量。
+        STATE.moon.rotation.set(0, THREE.MathUtils.degToRad(moon.lon), -THREE.MathUtils.degToRad(moon.lat), 'YXZ');
 
-        const offset = moonOffset(moonAngle, MOON_ORBIT_RADIUS);
-        STATE.moon.position.set(x + offset.x, offset.y, z + offset.z);
-
-        // 潮汐锁定：月球自转周期 = 公转周期，同一面（纹理正面中心，局部 +X）始终朝向地球。
-        // R_y(θ) 把局部 +X 映到 (cosθ, 0, −sinθ)，令其与"月球→地球"方向一致即可。
-        const edx = x - STATE.moon.position.x;
-        const edz = z - STATE.moon.position.z;
-        STATE.moon.rotation.set(0, Math.atan2(-edz, edx), 0);
-
-        // 月球轨道线跟随地球（线本身已含白道倾角）
         if (STATE.moonOrbitLine) {
-            STATE.moonOrbitLine.position.set(x, 0, z);
+            const ahead = lunarDirection(_tmpVec3, lunarPosition(STATE.simTime + MOON_ORBIT_SAMPLE_MS));
+            const pole = _tmpVec4.crossVectors(radial, ahead).normalize();
+            const back = _tmpVec5.crossVectors(radial, pole);
+            STATE.moonOrbitLine.position.copy(STATE.earthGroup.position);
+            STATE.moonOrbitLine.quaternion.setFromRotationMatrix(_lunarFrame.makeBasis(radial, pole, back));
         }
     }
 
     // 公转全景下高亮当前所处节气标签
     if (STATE.solarTermSprites.length) {
-        const curTerm = getCurrentSolarTerm(orbitAngle * 180 / Math.PI);
+        const curTerm = getCurrentSolarTerm(solarLongitudeDeg(STATE.simTime));
         for (const sp of STATE.solarTermSprites) {
             const active = STATE.axialTiltOn && sp.userData.termName === curTerm;
             sp.material.opacity = active ? 1 : sp.userData.baseOpacity * 0.85;
-            const mul = active ? 1.2 : 1;
-            sp.scale.set(sp.userData.sx * mul, sp.userData.sy * mul, 1);
+            sp.userData.active = active;
         }
     }
 }
@@ -174,10 +171,9 @@ function updateCameraFollow() {
 
 // 月球高度角/方位角（当地水平坐标；与 3D 月球同模型，保证标记与月球网格重合）
 function moonAltAz(t, lat, lonDeg, eps) {
-    const phase = calculateMoonPhase(t);
-    const sunLonDeg = solarLongitudeDeg(t);
-    const lamTrue = (sunLonDeg + phase * 360) * Math.PI / 180; // 月球真黄经
-    const beta = moonEclipticLatDeg(t) * Math.PI / 180;        // 月球黄纬（场景同模型）
+    const moon = lunarPosition(t);
+    const lamTrue = THREE.MathUtils.degToRad(moon.lon);
+    const beta = THREE.MathUtils.degToRad(moon.lat);
 
     // 黄赤道转换
     const decl = Math.asin(
@@ -185,7 +181,7 @@ function moonAltAz(t, lat, lonDeg, eps) {
     const raM = Math.atan2(
         Math.sin(lamTrue) * Math.cos(eps) - Math.tan(beta) * Math.sin(eps),
         Math.cos(lamTrue));
-    const sunLonRad = sunLonDeg * Math.PI / 180;
+    const sunLonRad = calculateOrbitAngle(t);
     const raS = Math.atan2(Math.sin(sunLonRad) * Math.cos(eps), Math.cos(sunLonRad));
 
     // 与日弧使用同一真太阳时角（含 120°E 经差与均时差）
@@ -303,11 +299,13 @@ function updateGroundArc() {
 
     // 太阳网格放到日弧公式方向（视觉与弧线完全重合）
     const sunDirW = _tmpVec.copy(sunDirLocal).applyQuaternion(q);
+    STATE.moon.material.uniforms.sunDirection.value.copy(sunDirW);
     STATE.sun.position.copy(cityW).addScaledVector(sunDirW, 190);
     STATE.sunLight.position.copy(STATE.sun.position);
 }
 
 // ======== 主循环 ========
+const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 export function animate() {
     if (STATE.renderer.getContext().isContextLost()) return;
     requestAnimationFrame(animate);
@@ -315,11 +313,15 @@ export function animate() {
     // 时间流逝
     const realNow = Date.now();
     let realElapsed = realNow - STATE.lastRealTime;
-    if (realElapsed > 2000) realElapsed = 2000; // delta cap
+    realElapsed = Math.max(0, Math.min(2000, realElapsed));
     STATE.lastRealTime = realNow;
 
     if (!STATE.paused) {
         STATE.simTime += realElapsed * SPEED_LEVELS[STATE.currentSpeedIndex];
+        if (!reducedMotion?.matches) {
+            const pulse = STATE.sun.material.uniforms.pulse;
+            pulse.value = (pulse.value + Math.min(realElapsed,100)*.00046) % (Math.PI*2);
+        }
         updateEarthPosition();
         updateTimeDisplay();
         // 信息面板每 3 帧更新（降低 DOM 操作频率）
@@ -333,6 +335,18 @@ export function animate() {
 
     // 地面视角太阳弧线
     updateGroundArc();
+
+    // Keep text readable across the full depth of the tilted orbit, including
+    // at the far edge on a portrait screen. Raycasting uses this same scale.
+    if (STATE.currentViewMode === 'sun') {
+        const pixel = 2 * Math.tan(THREE.MathUtils.degToRad(STATE.camera.fov / 2)) / window.innerHeight;
+        const compact = window.innerWidth < 600;
+        for (const sp of STATE.solarTermSprites) {
+            const font = sp.userData.isMain ? (compact ? 14 : 17) : (compact ? 11 : 13);
+            const unit = pixel * (font + (sp.userData.active ? 2 : 0)) / 44;
+            sp.scale.set(132*unit,84*unit,1);
+        }
+    }
 
     // 标签投影（每 3 帧）
     if (STATE.frameCount % 3 === 0) {

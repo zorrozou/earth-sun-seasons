@@ -71,7 +71,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .planet-label::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: var(--leader-height,0); background: #d1af806e; pointer-events: none; }
 .planet-label.below-anchor::after { top: auto; bottom: 100%; }
 .planet-label:hover, .planet-label:focus-visible { color: white; background: #3a3b2c; }
-@media (max-width: 760px) {
+@media (max-width: 1080px) {
   .toolbar { top: calc(var(--mast-height) + 8px); left: 8px; padding: 7px 9px; max-width: calc(100vw - 16px); }
   .toolbar-row { gap: 4px; }
   .toolbar-btn, .toolbar-select { min-height: 31px; padding: 4px 7px; font-size: 12px; }
@@ -128,3 +128,8 @@ html.flat-mode, .flat-mode body { overflow: auto; height: auto; min-height: 100%
 .latitude-chart figcaption { margin-top: 10px; }
 .season-notes dt { font-weight: 650; margin-top: 10px; }
 .season-notes dd { margin: 4px 0 0; }
+
+#sun-closeup { color: var(--journal-brass); padding: 4px 2px; font-size: 12px; text-underline-offset: 3px; }
+#sun-closeup:hover { color: #fff0bc; }
+/* Both cards have the same anchor. Keep the open reading intact while the term card is shown. */
+#info-panel:has(+ #term-card.show) { visibility: hidden; }
